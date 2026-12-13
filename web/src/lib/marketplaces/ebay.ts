@@ -15,6 +15,7 @@ import { imageUrl } from "../storage";
 const isProd = process.env.EBAY_ENV === "production";
 const API = isProd ? "https://api.ebay.com" : "https://api.sandbox.ebay.com";
 const AUTH = isProd ? "https://auth.ebay.com" : "https://auth.sandbox.ebay.com";
+const IDENTITY_API = isProd ? "https://apiz.ebay.com" : "https://apiz.sandbox.ebay.com";
 const MARKETPLACE_ID = "EBAY_US";
 
 const SCOPES = [
@@ -22,6 +23,7 @@ const SCOPES = [
   "https://api.ebay.com/oauth/api_scope/sell.inventory",
   "https://api.ebay.com/oauth/api_scope/sell.account",
   "https://api.ebay.com/oauth/api_scope/sell.fulfillment",
+  "https://api.ebay.com/oauth/api_scope/commerce.identity.readonly",
 ];
 
 export type EbaySettings = {
@@ -90,6 +92,21 @@ export async function exchangeCode(userId: string, code: string) {
       expiresAt: new Date(Date.now() + (tok.expires_in - 60) * 1000),
     },
   });
+  // Remember which eBay user this is (needed to honor eBay account-deletion notices).
+  try {
+    const res = await fetch(`${IDENTITY_API}/commerce/identity/v1/user/`, {
+      headers: { Authorization: `Bearer ${tok.access_token}` },
+    });
+    if (res.ok) {
+      const me = (await res.json()) as { userId?: string; username?: string };
+      await db.marketplaceAccount.update({
+        where: { id: account.id },
+        data: { externalUserId: me.userId ?? null, username: me.username ?? null },
+      });
+    }
+  } catch (e) {
+    console.warn("Could not load eBay user identity", e);
+  }
   // Load the seller's business policies so they can pick defaults.
   try {
     await refreshPolicies(account);

@@ -124,6 +124,7 @@ model MarketplaceAccount {
   user         User        @relation(fields: [userId], references: [id], onDelete: Cascade)
   marketplace  Marketplace
   username     String?
+  externalUserId String?
   accessToken  String?
   refreshToken String?
   expiresAt    DateTime?
@@ -133,6 +134,7 @@ model MarketplaceAccount {
   updatedAt    DateTime    @updatedAt
 
   @@unique([userId, marketplace])
+  @@index([marketplace, externalUserId])
 }
 
 model Listing {
