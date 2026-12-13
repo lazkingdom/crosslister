@@ -1,0 +1,36 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <style>
+    body { width: 320px; margin: 0; font: 13px/1.4 system-ui, sans-serif; color: #1c1917; }
+    header { background: #065f46; color: #fff; padding: 10px 14px; font-weight: 600; display: flex; align-items: center; }
+    header span { margin-left: auto; font-weight: 400; font-size: 12px; }
+    main { padding: 12px 14px; display: grid; gap: 10px; }
+    label { display: grid; gap: 3px; font-size: 11px; text-transform: uppercase; color: #78716c; letter-spacing: .03em; }
+    input[type=text], input[type=password] { padding: 6px 8px; border: 1px solid #d6d3d1; border-radius: 6px; font: inherit; }
+    .row { display: flex; gap: 8px; align-items: center; }
+    button { border: 0; border-radius: 6px; padding: 7px 10px; font: inherit; cursor: pointer; background: #047857; color: #fff; }
+    button.secondary { background: #f5f5f4; color: #1c1917; }
+    #status { font-size: 12px; }
+    #logs { font: 11px ui-monospace, monospace; background: #fafaf9; border-radius: 6px; padding: 6px; max-height: 120px; overflow: auto; white-space: pre-wrap; color: #57534e; }
+  </style>
+</head>
+<body>
+  <header>Crosslister Helper <span id="badge">…</span></header>
+  <main>
+    <label>Crosslister address <input id="appUrl" type="text" placeholder="http://localhost:3000" /></label>
+    <label>Extension token <input id="token" type="password" placeholder="clx_…" /></label>
+    <div class="row">
+      <input id="enabled" type="checkbox" /> <span>Automatically pick up new tasks</span>
+    </div>
+    <div class="row">
+      <button id="save">Save &amp; test</button>
+      <button id="poll" class="secondary">Check now</button>
+    </div>
+    <div id="status"></div>
+    <div id="logs"></div>
+  </main>
+  <script src="popup.js"></script>
+</body>
+</html>

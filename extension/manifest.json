@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "Crosslister Helper",
+  "version": "0.1.0",
+  "description": "Posts and delists your Crosslister items on Poshmark and Mercari using your own logged-in browser.",
+  "permissions": ["storage", "alarms", "tabs", "scripting"],
+  "host_permissions": [
+    "https://poshmark.com/*",
+    "https://*.poshmark.com/*",
+    "https://www.mercari.com/*",
+    "https://mercari.com/*"
+  ],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_popup": "popup.html", "default_title": "Crosslister" },
+  "icons": { "128": "icons/icon128.png" }
+}

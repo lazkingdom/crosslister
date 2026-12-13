@@ -1,0 +1,242 @@
+"use client";
+
+import { useActionState, useRef, useState } from "react";
+import { saveItem, type SaveState } from "@/app/(app)/actions";
+import { CONDITIONS } from "@/lib/marketplaces";
+
+export type ItemFormValues = {
+  id?: string;
+  sku?: string;
+  title?: string;
+  description?: string;
+  brand?: string | null;
+  category?: string | null;
+  size?: string | null;
+  color?: string | null;
+  condition?: string;
+  price?: string;
+  cost?: string;
+  quantity?: number;
+  tags?: string;
+  material?: string;
+  style?: string;
+  ebayCategoryId?: string;
+  originalPrice?: string;
+  images?: string[];
+};
+
+type Draft = {
+  title: string;
+  description: string;
+  brand: string | null;
+  category: string;
+  size: string | null;
+  color: string | null;
+  condition: string;
+  material: string | null;
+  style: string | null;
+  tags: string[];
+  priceLowUsd: number;
+  priceHighUsd: number;
+  priceRecommendedUsd: number;
+  pricingNote: string;
+  flaws: string[];
+};
+
+export function ItemForm({ initial = {} }: { initial?: ItemFormValues }) {
+  const [state, formAction, saving] = useActionState<SaveState, FormData>(saveItem, {});
+  const [values, setValues] = useState<ItemFormValues>({ condition: "GOOD", quantity: 1, ...initial });
+  const [images, setImages] = useState<string[]>(initial.images ?? []);
+  const [uploading, setUploading] = useState(false);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiNotes, setAiNotes] = useState("");
+  const [aiInfo, setAiInfo] = useState<{ note: string; flaws: string[]; range: string } | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  const set = (key: keyof ItemFormValues) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
+    setValues((v) => ({ ...v, [key]: e.target.value }));
+
+  async function upload(files: FileList | null) {
+    if (!files?.length) return;
+    setUploading(true);
+    setMessage(null);
+    const body = new FormData();
+    Array.from(files).forEach((f) => body.append("files", f));
+    const res = await fetch("/api/uploads", { method: "POST", body });
+    const json = await res.json();
+    setUploading(false);
+    if (!res.ok) return setMessage(json.error ?? "Upload failed");
+    setImages((imgs) => [...imgs, ...json.files.map((f: { fileName: string }) => f.fileName)]);
+  }
+
+  async function runAI() {
+    setAiBusy(true);
+    setMessage(null);
+    const res = await fetch("/api/ai/generate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fileNames: images, notes: aiNotes }),
+    });
+    const json = await res.json();
+    setAiBusy(false);
+    if (!res.ok) return setMessage(json.error ?? "AI failed");
+    const d: Draft = json.draft;
+    setValues((v) => ({
+      ...v,
+      title: d.title,
+      description: d.description,
+      brand: d.brand ?? v.brand,
+      category: d.category,
+      size: d.size ?? v.size,
+      color: d.color ?? v.color,
+      condition: d.condition,
+      material: d.material ?? v.material,
+      style: d.style ?? v.style,
+      tags: d.tags.join(", "),
+      price: v.price || String(d.priceRecommendedUsd),
+    }));
+    setAiInfo({
+      note: d.pricingNote,
+      flaws: d.flaws,
+      range: `$${d.priceLowUsd}–$${d.priceHighUsd} (suggested $${d.priceRecommendedUsd})`,
+    });
+  }
+
+  const move = (i: number, dir: -1 | 1) =>
+    setImages((imgs) => {
+      const next = [...imgs];
+      const j = i + dir;
+      if (j < 0 || j >= next.length) return imgs;
+      [next[i], next[j]] = [next[j], next[i]];
+      return next;
+    });
+
+  return (
+    <form action={formAction} className="grid gap-6 lg:grid-cols-[1fr_1.3fr]">
+      <input type="hidden" name="id" value={values.id ?? ""} />
+      <input type="hidden" name="images" value={JSON.stringify(images)} />
+
+      <section className="card space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="font-semibold">Photos</h2>
+          <span className="text-xs text-stone-500">{images.length}/24 · first photo is the cover</span>
+        </div>
+        <div
+          className="grid grid-cols-3 gap-2"
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => {
+            e.preventDefault();
+            upload(e.dataTransfer.files);
+          }}
+        >
+          {images.map((name, i) => (
+            <div key={name} className="group relative aspect-square overflow-hidden rounded-lg border border-stone-200 bg-stone-100">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={`/api/uploads/${name}`} alt="" className="h-full w-full object-cover" />
+              <div className="absolute inset-x-0 bottom-0 flex justify-between bg-black/50 p-1 text-xs text-white opacity-0 group-hover:opacity-100">
+                <button type="button" onClick={() => move(i, -1)}>◀</button>
+                <button type="button" onClick={() => setImages((imgs) => imgs.filter((x) => x !== name))}>Remove</button>
+                <button type="button" onClick={() => move(i, 1)}>▶</button>
+              </div>
+            </div>
+          ))}
+          <button
+            type="button"
+            onClick={() => fileInput.current?.click()}
+            className="flex aspect-square items-center justify-center rounded-lg border-2 border-dashed border-stone-300 text-sm text-stone-500 hover:border-emerald-600 hover:text-emerald-700"
+          >
+            {uploading ? "Uploading…" : "+ Add photos"}
+          </button>
+        </div>
+        <input
+          ref={fileInput}
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          multiple
+          hidden
+          onChange={(e) => upload(e.target.files)}
+        />
+
+        <div className="rounded-lg bg-emerald-50 p-4">
+          <h3 className="font-medium text-emerald-900">✨ AI listing writer</h3>
+          <p className="mb-2 text-sm text-emerald-900/70">Fills in title, description, details and a suggested price from your photos.</p>
+          <textarea
+            className="input mb-2"
+            rows={2}
+            placeholder="Optional notes: measurements, flaws, anything not visible in photos"
+            value={aiNotes}
+            onChange={(e) => setAiNotes(e.target.value)}
+          />
+          <button type="button" className="btn-primary w-full" onClick={runAI} disabled={aiBusy || images.length === 0}>
+            {aiBusy ? "Writing listing…" : "Write listing with AI"}
+          </button>
+          {aiInfo && (
+            <div className="mt-3 space-y-1 text-sm text-emerald-950">
+              <p><strong>Price range:</strong> {aiInfo.range}</p>
+              <p className="text-emerald-900/80">{aiInfo.note}</p>
+              {aiInfo.flaws.length > 0 && (
+                <p><strong>Double-check:</strong> {aiInfo.flaws.join("; ")}</p>
+              )}
+            </div>
+          )}
+        </div>
+      </section>
+
+      <section className="card space-y-4">
+        <h2 className="font-semibold">Details</h2>
+        <div>
+          <label className="label">Title</label>
+          <input className="input" name="title" required maxLength={120} value={values.title ?? ""} onChange={set("title")} />
+          <p className="mt-1 text-xs text-stone-400">{(values.title ?? "").length}/80 (eBay, Poshmark and Mercari allow 80)</p>
+        </div>
+        <div>
+          <label className="label">Description</label>
+          <textarea className="input" name="description" rows={8} value={values.description ?? ""} onChange={set("description")} />
+        </div>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          <Field label="Brand" name="brand" value={values.brand} onChange={set("brand")} />
+          <Field label="Size" name="size" value={values.size} onChange={set("size")} />
+          <Field label="Color" name="color" value={values.color} onChange={set("color")} />
+          <Field label="Material" name="material" value={values.material} onChange={set("material")} />
+          <Field label="Style" name="style" value={values.style} onChange={set("style")} />
+          <div>
+            <label className="label">Condition</label>
+            <select className="input" name="condition" value={values.condition} onChange={set("condition")}>
+              {CONDITIONS.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+            </select>
+          </div>
+        </div>
+        <Field label="Category" name="category" value={values.category} onChange={set("category")} placeholder="Women > Tops > Blouses" />
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <Field label="Price ($)" name="price" value={values.price} onChange={set("price")} inputMode="decimal" required />
+          <Field label="Original price ($)" name="originalPrice" value={values.originalPrice} onChange={set("originalPrice")} inputMode="decimal" />
+          <Field label="Your cost ($)" name="cost" value={values.cost} onChange={set("cost")} inputMode="decimal" />
+          <Field label="Quantity" name="quantity" value={String(values.quantity ?? 1)} onChange={set("quantity")} inputMode="numeric" />
+        </div>
+        <Field label="Tags (comma separated)" name="tags" value={values.tags} onChange={set("tags")} />
+        <div className="grid grid-cols-2 gap-3">
+          {!values.id && <Field label="SKU (optional)" name="sku" value={values.sku} onChange={set("sku")} />}
+          <Field label="eBay category ID (optional)" name="ebayCategoryId" value={values.ebayCategoryId} onChange={set("ebayCategoryId")} placeholder="Auto-detected if empty" />
+        </div>
+        {(message || state.error) && <p className="text-sm text-red-600">{message ?? state.error}</p>}
+        <div className="flex justify-end">
+          <button className="btn-primary" disabled={saving || uploading}>{saving ? "Saving…" : "Save item"}</button>
+        </div>
+      </section>
+    </form>
+  );
+}
+
+function Field({
+  label,
+  value,
+  ...props
+}: { label: string; value?: string | null } & Omit<React.InputHTMLAttributes<HTMLInputElement>, "value">) {
+  return (
+    <div>
+      <label className="label">{label}</label>
+      <input className="input" value={value ?? ""} {...props} />
+    </div>
+  );
+}

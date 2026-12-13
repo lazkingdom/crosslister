@@ -1,0 +1,166 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import type { ItemCondition, Marketplace } from "@prisma/client";
+import { randomBytes } from "crypto";
+import { db } from "@/lib/db";
+import { issueExtensionToken, requireUser } from "@/lib/auth";
+import { crosslistItem, delistListing, markItemSold } from "@/lib/crosslist";
+import { refreshPolicies, type EbaySettings } from "@/lib/marketplaces/ebay";
+import { CONDITIONS, MARKETPLACES } from "@/lib/marketplaces";
+import { toCents } from "@/lib/money";
+
+const str = (form: FormData, key: string) => {
+  const v = String(form.get(key) ?? "").trim();
+  return v === "" ? null : v;
+};
+
+export type SaveState = { error?: string };
+
+export async function saveItem(_prev: SaveState, form: FormData): Promise<SaveState> {
+  const user = await requireUser();
+  const id = str(form, "id");
+  const title = str(form, "title");
+  if (!title) return { error: "Title is required." };
+
+  const condition = str(form, "condition") as ItemCondition | null;
+  if (condition && !CONDITIONS.some((c) => c.id === condition)) return { error: "Invalid condition." };
+
+  let imageFileNames: string[] = [];
+  try {
+    imageFileNames = JSON.parse(String(form.get("images") ?? "[]"));
+  } catch {
+    return { error: "Invalid photo list." };
+  }
+
+  const attributes: Record<string, string> = {};
+  for (const key of ["material", "style", "ebayCategoryId", "originalPrice"]) {
+    const v = str(form, key);
+    if (v) attributes[key] = v;
+  }
+
+  const data = {
+    title: title.slice(0, 120),
+    description: str(form, "description") ?? "",
+    brand: str(form, "brand"),
+    category: str(form, "category"),
+    size: str(form, "size"),
+    color: str(form, "color"),
+    condition: condition ?? "GOOD",
+    priceCents: toCents(form.get("price")) ?? 0,
+    costCents: toCents(form.get("cost")),
+    quantity: Math.max(1, Number(form.get("quantity") ?? 1) || 1),
+    tags: (str(form, "tags") ?? "").split(",").map((t) => t.trim()).filter(Boolean).slice(0, 20),
+    attributes,
+  };
+
+  let itemId = id;
+  if (id) {
+    const existing = await db.item.findFirst({ where: { id, userId: user.id } });
+    if (!existing) return { error: "Item not found." };
+    await db.item.update({ where: { id }, data });
+  } else {
+    const sku = str(form, "sku") ?? `CL-${randomBytes(4).toString("hex").toUpperCase()}`;
+    if (await db.item.findFirst({ where: { userId: user.id, sku } })) return { error: `SKU ${sku} is already used.` };
+    const created = await db.item.create({ data: { ...data, sku, userId: user.id } });
+    itemId = created.id;
+  }
+
+  await db.itemImage.deleteMany({ where: { itemId: itemId! } });
+  if (imageFileNames.length) {
+    await db.itemImage.createMany({
+      data: imageFileNames.slice(0, 24).map((fileName, position) => ({ itemId: itemId!, fileName, position })),
+    });
+  }
+  revalidatePath("/inventory");
+  redirect(`/inventory/${itemId}?saved=1`);
+}
+
+export async function deleteItem(form: FormData) {
+  const user = await requireUser();
+  const id = String(form.get("id"));
+  const item = await db.item.findFirst({ where: { id, userId: user.id }, include: { listings: true } });
+  if (!item) return;
+  for (const l of item.listings) await delistListing(user.id, l.id, "manual");
+  await db.item.update({ where: { id }, data: { status: "ARCHIVED" } });
+  revalidatePath("/inventory");
+  redirect("/inventory");
+}
+
+export async function crosslistAction(form: FormData) {
+  const user = await requireUser();
+  const itemId = String(form.get("itemId"));
+  const chosen = form.getAll("marketplace").map(String) as Marketplace[];
+  const valid = chosen.filter((m) => MARKETPLACES.some((x) => x.id === m && x.supported));
+  if (valid.length) await crosslistItem(user.id, itemId, valid);
+  revalidatePath(`/inventory/${itemId}`);
+}
+
+export async function delistAction(form: FormData) {
+  const user = await requireUser();
+  const listingId = String(form.get("listingId"));
+  await delistListing(user.id, listingId, "manual");
+  revalidatePath(`/inventory/${String(form.get("itemId"))}`);
+}
+
+export async function markSoldAction(form: FormData) {
+  const user = await requireUser();
+  const itemId = String(form.get("itemId"));
+  const marketplace = String(form.get("marketplace")) as Marketplace;
+  if (!MARKETPLACES.some((m) => m.id === marketplace)) return;
+  await markItemSold(user.id, itemId, {
+    marketplace,
+    salePriceCents: toCents(form.get("salePrice")) ?? 0,
+    feesCents: toCents(form.get("fees")) ?? 0,
+    shippingCents: toCents(form.get("shipping")) ?? 0,
+  });
+  revalidatePath(`/inventory/${itemId}`);
+  revalidatePath("/inventory");
+}
+
+export async function saveEbaySettings(form: FormData) {
+  const user = await requireUser();
+  const account = await db.marketplaceAccount.findUnique({
+    where: { userId_marketplace: { userId: user.id, marketplace: "EBAY" } },
+  });
+  if (!account) return;
+  const current = (account.settings ?? {}) as EbaySettings;
+  const postalCode = str(form, "postalCode") ?? undefined;
+  const settings: EbaySettings = {
+    ...current,
+    fulfillmentPolicyId: str(form, "fulfillmentPolicyId") ?? current.fulfillmentPolicyId,
+    paymentPolicyId: str(form, "paymentPolicyId") ?? current.paymentPolicyId,
+    returnPolicyId: str(form, "returnPolicyId") ?? current.returnPolicyId,
+    postalCode,
+    country: "US",
+    // A new ZIP code means a new location must be created.
+    merchantLocationKey: postalCode === current.postalCode ? current.merchantLocationKey : undefined,
+  };
+  await db.marketplaceAccount.update({ where: { id: account.id }, data: { settings } });
+  revalidatePath("/connections");
+}
+
+export async function refreshEbayPoliciesAction() {
+  const user = await requireUser();
+  const account = await db.marketplaceAccount.findUnique({
+    where: { userId_marketplace: { userId: user.id, marketplace: "EBAY" } },
+  });
+  if (account) await refreshPolicies(account);
+  revalidatePath("/connections");
+}
+
+export async function disconnectEbay() {
+  const user = await requireUser();
+  await db.marketplaceAccount.deleteMany({ where: { userId: user.id, marketplace: "EBAY" } });
+  revalidatePath("/connections");
+}
+
+export type TokenState = { token?: string };
+
+export async function generateExtensionTokenAction(): Promise<TokenState> {
+  const user = await requireUser();
+  const token = await issueExtensionToken(user.id);
+  revalidatePath("/connections");
+  return { token };
+}

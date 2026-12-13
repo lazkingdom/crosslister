@@ -1,0 +1,190 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Marketplace {
+  EBAY
+  ETSY
+  POSHMARK
+  MERCARI
+  DEPOP
+  FACEBOOK
+  VINTED
+  GRAILED
+}
+
+enum ItemCondition {
+  NEW_WITH_TAGS
+  NEW_WITHOUT_TAGS
+  LIKE_NEW
+  GOOD
+  FAIR
+}
+
+enum ItemStatus {
+  DRAFT
+  ACTIVE
+  SOLD
+  ARCHIVED
+}
+
+enum ListingStatus {
+  QUEUED
+  POSTING
+  LISTED
+  ERROR
+  DELISTING
+  DELISTED
+  SOLD
+}
+
+enum TaskType {
+  POST
+  DELIST
+}
+
+enum TaskStatus {
+  PENDING
+  CLAIMED
+  DONE
+  FAILED
+}
+
+model User {
+  id                 String               @id @default(cuid())
+  email              String               @unique
+  name               String?
+  passwordHash       String
+  extensionTokenHash String?              @unique
+  extensionLastSeen  DateTime?
+  createdAt          DateTime             @default(now())
+  sessions           Session[]
+  items              Item[]
+  accounts           MarketplaceAccount[]
+  tasks              Task[]
+}
+
+model Session {
+  id        String   @id // sha256 of the cookie token
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+model Item {
+  id          String        @id @default(cuid())
+  userId      String
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sku         String
+  title       String
+  description String        @default("")
+  brand       String?
+  category    String?
+  size        String?
+  color       String?
+  condition   ItemCondition @default(GOOD)
+  priceCents  Int           @default(0)
+  costCents   Int?
+  quantity    Int           @default(1)
+  tags        String[]      @default([])
+  attributes  Json          @default("{}")
+  status      ItemStatus    @default(DRAFT)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  soldAt      DateTime?
+  images      ItemImage[]
+  listings    Listing[]
+  sales       Sale[]
+
+  @@unique([userId, sku])
+  @@index([userId, status])
+}
+
+model ItemImage {
+  id       String @id @default(cuid())
+  itemId   String
+  item     Item   @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  fileName String // stored file name under UPLOAD_DIR
+  position Int    @default(0)
+
+  @@index([itemId])
+}
+
+model MarketplaceAccount {
+  id           String      @id @default(cuid())
+  userId       String
+  user         User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  marketplace  Marketplace
+  username     String?
+  accessToken  String?
+  refreshToken String?
+  expiresAt    DateTime?
+  settings     Json        @default("{}")
+  lastSyncedAt DateTime?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  @@unique([userId, marketplace])
+}
+
+model Listing {
+  id          String        @id @default(cuid())
+  itemId      String
+  item        Item          @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  marketplace Marketplace
+  status      ListingStatus @default(QUEUED)
+  externalId  String?
+  url         String?
+  priceCents  Int?
+  meta        Json          @default("{}")
+  error       String?
+  listedAt    DateTime?
+  delistedAt  DateTime?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  tasks       Task[]
+
+  @@unique([itemId, marketplace])
+  @@index([marketplace, externalId])
+}
+
+model Task {
+  id          String      @id @default(cuid())
+  userId      String
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  listingId   String
+  listing     Listing     @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  type        TaskType
+  marketplace Marketplace
+  status      TaskStatus  @default(PENDING)
+  attempts    Int         @default(0)
+  error       String?
+  claimedAt   DateTime?
+  finishedAt  DateTime?
+  createdAt   DateTime    @default(now())
+
+  @@index([userId, status])
+}
+
+model Sale {
+  id              String      @id @default(cuid())
+  itemId          String
+  item            Item        @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  marketplace     Marketplace
+  externalOrderId String?
+  salePriceCents  Int
+  feesCents       Int         @default(0)
+  shippingCents   Int         @default(0)
+  soldAt          DateTime    @default(now())
+
+  @@unique([marketplace, externalOrderId])
+  @@index([itemId])
+}

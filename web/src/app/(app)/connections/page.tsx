@@ -1,0 +1,96 @@
+import { requireUser } from "@/lib/auth";
+import { db } from "@/lib/db";
+import { ebayConfigured, type EbaySettings } from "@/lib/marketplaces/ebay";
+import { TokenGenerator } from "@/components/TokenGenerator";
+import { disconnectEbay, refreshEbayPoliciesAction, saveEbaySettings } from "../actions";
+
+const ERRORS: Record<string, string> = {
+  ebay_not_configured: "eBay keys are missing. Add EBAY_CLIENT_ID, EBAY_CLIENT_SECRET and EBAY_RUNAME to .env.",
+  ebay_denied: "eBay connection was cancelled.",
+  ebay_failed: "eBay connection failed. Check your keys and RuName, then try again.",
+};
+
+export default async function ConnectionsPage({ searchParams }: { searchParams: Promise<{ error?: string; connected?: string }> }) {
+  const user = await requireUser();
+  const { error, connected } = await searchParams;
+  const ebay = await db.marketplaceAccount.findUnique({
+    where: { userId_marketplace: { userId: user.id, marketplace: "EBAY" } },
+  });
+  const settings = (ebay?.settings ?? {}) as EbaySettings;
+  const seen = user.extensionLastSeen;
+  const online = seen && Date.now() - seen.getTime() < 10 * 60 * 1000;
+
+  return (
+    <div className="space-y-6">
+      <h1 className="text-2xl font-semibold">Connections</h1>
+      {error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{ERRORS[error] ?? error}</p>}
+      {connected && <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">eBay connected ✓</p>}
+
+      <section className="card space-y-4">
+        <div className="flex items-center gap-3">
+          <span className="h-3 w-3 rounded-full bg-[#0064d2]" />
+          <h2 className="font-semibold">eBay</h2>
+          <span className="text-xs text-stone-500">Official API · {process.env.EBAY_ENV === "production" ? "production" : "sandbox"}</span>
+          <div className="ml-auto">
+            {ebay ? (
+              <form action={disconnectEbay}><button className="btn-danger">Disconnect</button></form>
+            ) : (
+              <a className="btn-primary" href="/api/ebay/connect" aria-disabled={!ebayConfigured()}>Connect eBay</a>
+            )}
+          </div>
+        </div>
+        {!ebayConfigured() && (
+          <p className="text-sm text-amber-700">Add your eBay developer keys to <code>.env</code> first (see README).</p>
+        )}
+        {ebay && (
+          <form action={saveEbaySettings} className="grid gap-3 sm:grid-cols-2">
+            <PolicySelect label="Shipping policy" name="fulfillmentPolicyId" options={settings.policies?.fulfillment} value={settings.fulfillmentPolicyId} />
+            <PolicySelect label="Payment policy" name="paymentPolicyId" options={settings.policies?.payment} value={settings.paymentPolicyId} />
+            <PolicySelect label="Return policy" name="returnPolicyId" options={settings.policies?.return} value={settings.returnPolicyId} />
+            <div>
+              <label className="label">Ship-from ZIP code</label>
+              <input className="input" name="postalCode" defaultValue={settings.postalCode ?? ""} required />
+            </div>
+            <div className="flex gap-2 sm:col-span-2">
+              <button className="btn-primary">Save eBay settings</button>
+              <button className="btn-secondary" formAction={refreshEbayPoliciesAction}>Refresh policies</button>
+            </div>
+            {!settings.policies?.fulfillment?.length && (
+              <p className="text-sm text-amber-700 sm:col-span-2">
+                No business policies found. Create shipping, payment and return policies in eBay Seller Hub → Account → Business policies, then click Refresh policies.
+              </p>
+            )}
+          </form>
+        )}
+      </section>
+
+      <section className="card space-y-4">
+        <div className="flex items-center gap-3">
+          <h2 className="font-semibold">Browser extension</h2>
+          <span className="text-xs text-stone-500">Posts to Poshmark and Mercari from your own logged-in browser</span>
+          <span className={`ml-auto rounded-full px-2 py-0.5 text-xs ${online ? "bg-emerald-100 text-emerald-800" : "bg-stone-100 text-stone-500"}`}>
+            {online ? "Online" : seen ? `Last seen ${seen.toLocaleString()}` : "Not connected"}
+          </span>
+        </div>
+        <ol className="list-decimal space-y-1 pl-5 text-sm text-stone-600">
+          <li>In Chrome open <code>chrome://extensions</code>, turn on Developer mode, click “Load unpacked” and pick the <code>extension</code> folder.</li>
+          <li>Generate a token below and paste it, plus this site&apos;s address, into the extension popup.</li>
+          <li>Log in to Poshmark and Mercari in the same Chrome profile.</li>
+        </ol>
+        <TokenGenerator hasToken={Boolean(user.extensionTokenHash)} />
+      </section>
+    </div>
+  );
+}
+
+function PolicySelect({ label, name, options, value }: { label: string; name: string; options?: { id: string; name: string }[]; value?: string }) {
+  return (
+    <div>
+      <label className="label">{label}</label>
+      <select className="input" name={name} defaultValue={value}>
+        {(options ?? []).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+        {!options?.length && <option value="">None found</option>}
+      </select>
+    </div>
+  );
+}

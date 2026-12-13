@@ -1,0 +1,4 @@
+node_modules/
+.env
+web/uploads/
+.DS_Store
