@@ -57,7 +57,7 @@ const MARKETPLACES = {
 
 const pick = (v, ...args) => (typeof v === "function" ? v(...args) : v);
 
-const DEFAULTS = { appUrl: "http://localhost:3000", token: "", enabled: true, vintedDomain: "www.vinted.com" };
+const DEFAULTS = { appUrl: "https://crosslister-production-f1126be0.up.railway.app", token: "", enabled: true, vintedDomain: "www.vinted.com" };
 
 async function getConfig() {
   const cfg = await chrome.storage.local.get(DEFAULTS);

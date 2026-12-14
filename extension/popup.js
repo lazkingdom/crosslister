@@ -1,7 +1,7 @@
 const $ = (id) => document.getElementById(id);
 
 async function load() {
-  const cfg = await chrome.storage.local.get({ appUrl: "http://localhost:3000", token: "", enabled: true, vintedDomain: "www.vinted.com", logs: [] });
+  const cfg = await chrome.storage.local.get({ appUrl: "https://crosslister-production-f1126be0.up.railway.app", token: "", enabled: true, vintedDomain: "www.vinted.com", logs: [] });
   $("appUrl").value = cfg.appUrl;
   $("token").value = cfg.token;
   $("enabled").checked = cfg.enabled;
