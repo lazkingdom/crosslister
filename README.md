@@ -31,8 +31,6 @@ List an item once, then post it to eBay, Poshmark, Mercari, Depop, Facebook Mark
 | Vinted | Browser extension | ✅ (semi-automatic; pick your country site in the extension popup) |
 | Grailed | Browser extension | ✅ (semi-automatic: you choose category/designer/size and click Publish) |
 | Etsy | Browser extension | ✅ (semi-automatic: you fill "About this listing", category, shipping profile; delisting = deactivate) |
-| Etsy | Official API | planned |
-| Depop, Facebook Marketplace, Vinted, Grailed | Browser extension | planned |
 
 Poshmark and Mercari have no public API for posting listings, which is why the extension is needed. Their page layouts change from time to time; the field selectors are in `extension/content/<site>.js`. Anything the extension can't fill is listed in a banner on the page. **Their terms restrict automated activity**, so the extension deliberately leaves the final *List* click to you and does no automatic sharing or offers.
 
