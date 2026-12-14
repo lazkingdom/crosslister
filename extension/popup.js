@@ -1,10 +1,11 @@
 const $ = (id) => document.getElementById(id);
 
 async function load() {
-  const cfg = await chrome.storage.local.get({ appUrl: "http://localhost:3000", token: "", enabled: true, logs: [] });
+  const cfg = await chrome.storage.local.get({ appUrl: "http://localhost:3000", token: "", enabled: true, vintedDomain: "www.vinted.com", logs: [] });
   $("appUrl").value = cfg.appUrl;
   $("token").value = cfg.token;
   $("enabled").checked = cfg.enabled;
+  $("vintedDomain").value = cfg.vintedDomain;
   $("logs").textContent = cfg.logs.join("\n") || "No activity yet.";
   await test();
 }
@@ -33,6 +34,7 @@ $("save").onclick = async () => {
     appUrl: $("appUrl").value.trim().replace(/\/$/, ""),
     token: $("token").value.trim(),
     enabled: $("enabled").checked,
+    vintedDomain: $("vintedDomain").value,
   });
   await test();
 };

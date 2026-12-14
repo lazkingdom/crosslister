@@ -67,7 +67,7 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
               </div>
               {!extensionOnline && (
                 <p className="text-xs text-amber-700">
-                  Poshmark and Mercari are posted by the browser extension. It hasn&apos;t checked in recently: open Chrome with the extension enabled. <Link className="underline" href="/connections">Setup</Link>
+                  Sites other than eBay are posted by the browser extension. It hasn&apos;t checked in recently: open Chrome with the extension enabled. <Link className="underline" href="/connections">Setup</Link>
                 </p>
               )}
               <button className="btn-primary">Post to selected</button>

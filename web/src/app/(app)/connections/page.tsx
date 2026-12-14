@@ -78,7 +78,7 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
       <section className="card space-y-4">
         <div className="flex items-center gap-3">
           <h2 className="font-semibold">Browser extension</h2>
-          <span className="text-xs text-stone-500">Posts to Poshmark and Mercari from your own logged-in browser</span>
+          <span className="text-xs text-stone-500">Posts to Poshmark, Mercari, Depop, Facebook Marketplace, Vinted, Grailed and Etsy from your own logged-in browser</span>
           <span className={`ml-auto rounded-full px-2 py-0.5 text-xs ${online ? "bg-emerald-100 text-emerald-800" : "bg-stone-100 text-stone-500"}`}>
             {online ? "Online" : seen ? `Last seen ${seen.toLocaleString()}` : "Not connected"}
           </span>
@@ -86,7 +86,7 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
         <ol className="list-decimal space-y-1 pl-5 text-sm text-stone-600">
           <li>In Chrome open <code>chrome://extensions</code>, turn on Developer mode, click “Load unpacked” and pick the <code>extension</code> folder.</li>
           <li>Generate a token below and paste it, plus this site&apos;s address, into the extension popup.</li>
-          <li>Log in to Poshmark and Mercari in the same Chrome profile.</li>
+          <li>Log in to each site you sell on (Poshmark, Mercari, Depop, Facebook, Vinted, Grailed, Etsy) in the same Chrome profile.</li>
         </ol>
         <TokenGenerator hasToken={Boolean((login.member ?? user).extensionTokenHash)} />
       </section>

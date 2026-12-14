@@ -139,7 +139,62 @@
 
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
-  window.CL = { sleep, find, waitFor, setValue, fill, uploadImages, byText, clickText, report, banner, askForLink, skip, esc };
+  /**
+   * Standard "fill the listing form" flow shared by the simpler site adapters.
+   * cfg: { site, photoSelectors?, maxPhotos, fields: [{ name, selectors, label, value }],
+   *        afterPhotos?(), condition?: { text: RegExp, open?(): Promise, selector? }, todo: string[], finish: string }
+   */
+  async function standardPost(cfg, { task, images }) {
+    const item = task.item;
+    const missing = [];
+    const photoInput = await waitFor(cfg.photoSelectors || ["input[type='file'][accept*='image']", "input[type='file']"], { timeout: 25000 });
+    if (!photoInput) throw new Error(`${cfg.site} listing form not found. Are you logged in?`);
+    if (!(await uploadImages(photoInput, images.slice(0, cfg.maxPhotos)))) missing.push("Photos");
+    await sleep(2000);
+    if (cfg.afterPhotos) await cfg.afterPhotos();
+
+    for (const f of cfg.fields) await fill(f.name, f.selectors, f.label, f.value, missing);
+
+    if (cfg.condition?.text) {
+      if (cfg.condition.open) await cfg.condition.open();
+      const ok = await clickText(cfg.condition.text, {
+        selector: cfg.condition.selector || "label, button, [role='radio'], [role='option'], li, span",
+        timeout: 3000,
+      });
+      if (!ok) missing.push("Condition");
+    }
+
+    const todo = [...cfg.todo, ...missing];
+    banner(
+      `Filled what I could for <b>${esc(item.title)}</b>.<br>Please set: <b>${todo.join(", ")}</b>, then click <b>${cfg.finish}</b>.` +
+        `<br><small>If the listing link isn't saved automatically, use "paste link" below.</small>`,
+      [
+        { label: "I listed it: paste link", onClick: askForLink },
+        { label: "Skip", onClick: skip },
+      ],
+    );
+  }
+
+  /** Standard delist flow: click Delete on the edit page and confirm, or ask the user to do it. */
+  async function standardDelist(cfg) {
+    await sleep(2000);
+    if (cfg.open) await cfg.open();
+    const clicked = !cfg.manualOnly && await clickText(cfg.deleteText || /^delete( listing| item)?$/i, { selector: "button, a, [role='button'], [role='menuitem']", timeout: 10000 });
+    if (clicked) {
+      await sleep(800);
+      chrome.runtime.sendMessage({ kind: "cl-confirming-delete" });
+      if (await clickText(cfg.confirmText || /^(yes|delete|confirm)( listing| item|, delete)?$/i, { selector: "button, [role='button']", timeout: 5000 })) return;
+    }
+    banner(`This item sold elsewhere. Please ${cfg.manual}.`, [
+      { label: "Done, it's removed", primary: true, onClick: () => report({ success: true }) },
+      { label: "Skip", onClick: skip },
+    ]);
+  }
+
+  window.CL = {
+    sleep, find, waitFor, setValue, fill, uploadImages, byText, clickText, report, banner, askForLink, skip, esc,
+    standardPost, standardDelist,
+  };
 
   chrome.runtime.onMessage.addListener((msg) => {
     if (msg.kind !== "cl-run" || !window.CL_ADAPTER) return;

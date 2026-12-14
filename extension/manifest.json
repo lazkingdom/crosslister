@@ -1,16 +1,46 @@
 {
   "manifest_version": 3,
   "name": "Crosslister Helper",
-  "version": "0.1.0",
-  "description": "Posts and delists your Crosslister items on Poshmark and Mercari using your own logged-in browser.",
-  "permissions": ["storage", "alarms", "tabs", "scripting"],
+  "version": "0.2.0",
+  "description": "Posts and delists your Crosslister items on Poshmark, Mercari, Depop, Facebook Marketplace, Vinted, Grailed and Etsy using your own logged-in browser.",
+  "permissions": [
+    "storage",
+    "alarms",
+    "tabs",
+    "scripting"
+  ],
   "host_permissions": [
     "https://poshmark.com/*",
     "https://*.poshmark.com/*",
     "https://www.mercari.com/*",
-    "https://mercari.com/*"
+    "https://mercari.com/*",
+    "https://www.depop.com/*",
+    "https://depop.com/*",
+    "https://www.facebook.com/*",
+    "https://web.facebook.com/*",
+    "https://*.vinted.com/*",
+    "https://*.vinted.co.uk/*",
+    "https://*.vinted.fr/*",
+    "https://*.vinted.de/*",
+    "https://*.vinted.es/*",
+    "https://*.vinted.it/*",
+    "https://*.vinted.nl/*",
+    "https://*.vinted.be/*",
+    "https://*.vinted.pl/*",
+    "https://*.vinted.ie/*",
+    "https://www.grailed.com/*",
+    "https://grailed.com/*",
+    "https://www.etsy.com/*",
+    "https://etsy.com/*"
   ],
-  "background": { "service_worker": "background.js" },
-  "action": { "default_popup": "popup.html", "default_title": "Crosslister" },
-  "icons": { "128": "icons/icon128.png" }
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Crosslister"
+  },
+  "icons": {
+    "128": "icons/icon128.png"
+  }
 }

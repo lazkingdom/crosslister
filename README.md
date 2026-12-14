@@ -1,13 +1,13 @@
 # Crosslister
 
-List an item once, then post it to eBay, Poshmark and Mercari from one place. When it sells on one site, it comes down everywhere else.
+List an item once, then post it to eBay, Poshmark, Mercari, Depop, Facebook Marketplace, Vinted, Grailed and Etsy from one place. When it sells on one site, it comes down everywhere else.
 
 ## What's in this repo
 
 | Folder | What it is |
 |---|---|
 | `web/` | The web app (Next.js + Postgres). Inventory, AI listing writer, eBay integration, sales sync, analytics. |
-| `extension/` | A Chrome extension that fills in Poshmark and Mercari listing forms in your own logged-in browser, and removes listings when an item sells elsewhere. |
+| `extension/` | A Chrome extension that fills in Poshmark, Mercari, Depop, Facebook Marketplace, Vinted, Grailed and Etsy listing forms in your own logged-in browser, and removes listings when an item sells elsewhere. |
 
 ### Features (v0.1)
 
@@ -26,10 +26,15 @@ List an item once, then post it to eBay, Poshmark and Mercari from one place. Wh
 | eBay | Official API (server) | ✅ |
 | Poshmark | Browser extension | ✅ (semi-automatic: you choose category/size and click List) |
 | Mercari | Browser extension | ✅ (semi-automatic: you choose category/shipping and click List) |
+| Depop | Browser extension | ✅ (semi-automatic: you choose category/size/shipping and click Post) |
+| Facebook Marketplace | Browser extension | ✅ (semi-automatic: you choose category and click Publish) |
+| Vinted | Browser extension | ✅ (semi-automatic; pick your country site in the extension popup) |
+| Grailed | Browser extension | ✅ (semi-automatic: you choose category/designer/size and click Publish) |
+| Etsy | Browser extension | ✅ (semi-automatic: you fill "About this listing", category, shipping profile; delisting = deactivate) |
 | Etsy | Official API | planned |
 | Depop, Facebook Marketplace, Vinted, Grailed | Browser extension | planned |
 
-Poshmark and Mercari have no public API for posting listings, which is why the extension is needed. Their page layouts change from time to time; the field selectors are in `extension/content/poshmark.js` and `extension/content/mercari.js`. Anything the extension can't fill is listed in a banner on the page. **Their terms restrict automated activity**, so the extension deliberately leaves the final *List* click to you and does no automatic sharing or offers.
+Poshmark and Mercari have no public API for posting listings, which is why the extension is needed. Their page layouts change from time to time; the field selectors are in `extension/content/<site>.js`. Anything the extension can't fill is listed in a banner on the page. **Their terms restrict automated activity**, so the extension deliberately leaves the final *List* click to you and does no automatic sharing or offers.
 
 ## Run it on your computer
 

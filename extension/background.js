@@ -17,9 +17,47 @@ const MARKETPLACES = {
     // e.g. https://www.mercari.com/us/item/m12345678901/
     listingPattern: /^https:\/\/(www\.)?mercari\.com\/(?:us\/)?item\/(m\d+)/i,
   },
+  DEPOP: {
+    createUrl: "https://www.depop.com/products/create/",
+    editUrl: (id) => `https://www.depop.com/products/edit/${id}/`,
+    script: "content/depop.js",
+    // e.g. https://www.depop.com/products/myshop-blue-denim-jacket-1a2b/
+    listingPattern: /^https:\/\/(www\.)?depop\.com\/products\/(?!create|edit)([^/?#]+)/i,
+  },
+  FACEBOOK: {
+    createUrl: "https://www.facebook.com/marketplace/create/item",
+    editUrl: (id) => `https://www.facebook.com/marketplace/edit/?listing_id=${id}`,
+    script: "content/facebook.js",
+    // e.g. https://www.facebook.com/marketplace/item/1234567890123456/
+    listingPattern: /^https:\/\/(www\.|web\.)?facebook\.com\/marketplace\/item\/(\d+)/i,
+  },
+  VINTED: {
+    createUrl: (cfg) => `https://${cfg.vintedDomain}/items/new`,
+    editUrl: (id, cfg) => `https://${cfg.vintedDomain}/items/${id}`,
+    script: "content/vinted.js",
+    // e.g. https://www.vinted.com/items/4567890123-blue-denim-jacket
+    listingPattern: /^https:\/\/(www\.)?vinted\.[a-z.]+\/items\/(\d+)/i,
+  },
+  GRAILED: {
+    createUrl: "https://www.grailed.com/sell/new",
+    editUrl: (id) => `https://www.grailed.com/listings/${id}/edit`,
+    script: "content/grailed.js",
+    // e.g. https://www.grailed.com/listings/12345678-levi-s-denim-jacket
+    listingPattern: /^https:\/\/(www\.)?grailed\.com\/listings\/(\d+)/i,
+  },
+  ETSY: {
+    createUrl: "https://www.etsy.com/your/shops/me/listing-editor/create",
+    // Etsy listings are deactivated from the Listings page in Shop Manager.
+    editUrl: () => "https://www.etsy.com/your/shops/me/tools/listings",
+    script: "content/etsy.js",
+    // e.g. https://www.etsy.com/listing/1234567890/blue-denim-jacket
+    listingPattern: /^https:\/\/(www\.)?etsy\.com\/(?:[a-z-]+\/)?listing\/(\d+)/i,
+  },
 };
 
-const DEFAULTS = { appUrl: "http://localhost:3000", token: "", enabled: true };
+const pick = (v, ...args) => (typeof v === "function" ? v(...args) : v);
+
+const DEFAULTS = { appUrl: "http://localhost:3000", token: "", enabled: true, vintedDomain: "www.vinted.com" };
 
 async function getConfig() {
   const cfg = await chrome.storage.local.get(DEFAULTS);
@@ -94,14 +132,14 @@ async function run(task, cfg) {
   const mp = MARKETPLACES[task.marketplace];
   let url;
   if (task.type === "POST") {
-    url = mp.createUrl;
+    url = pick(mp.createUrl, cfg);
   } else {
     const id = task.listing.externalId;
     if (!id && !task.listing.url) {
       await setActive({ taskId: task.id, type: task.type, marketplace: task.marketplace, startedAt: Date.now() });
       return finish({ success: false, error: "No listing link saved, so it can't be found to delist" });
     }
-    url = id ? mp.editUrl(id) : task.listing.url;
+    url = id ? mp.editUrl(id, cfg) : task.listing.url;
   }
 
   const tab = await chrome.tabs.create({ url, active: true });
