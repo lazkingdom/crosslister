@@ -5,7 +5,8 @@ import { redirect } from "next/navigation";
 import type { ItemCondition, Marketplace } from "@prisma/client";
 import { randomBytes } from "crypto";
 import { db } from "@/lib/db";
-import { issueExtensionToken, requireUser } from "@/lib/auth";
+import { issueExtensionToken, requireLogin, requireUser, sha256 } from "@/lib/auth";
+import { appUrl } from "@/lib/app-url";
 import { crosslistItem, delistListing, markItemSold } from "@/lib/crosslist";
 import { refreshPolicies, type EbaySettings } from "@/lib/marketplaces/ebay";
 import { CONDITIONS, MARKETPLACES } from "@/lib/marketplaces";
@@ -169,7 +170,8 @@ export async function refreshEbayPoliciesAction() {
 }
 
 export async function disconnectEbay() {
-  const user = await requireUser();
+  const { user, isOwner } = await requireLogin();
+  if (!isOwner) return; // only the account owner can disconnect eBay
   await db.marketplaceAccount.deleteMany({ where: { userId: user.id, marketplace: "EBAY" } });
   revalidatePath("/connections");
 }
@@ -177,8 +179,40 @@ export async function disconnectEbay() {
 export type TokenState = { token?: string };
 
 export async function generateExtensionTokenAction(): Promise<TokenState> {
-  const user = await requireUser();
-  const token = await issueExtensionToken(user.id);
+  const token = await issueExtensionToken(await requireLogin());
   revalidatePath("/connections");
   return { token };
+}
+
+// ---- Team ----
+
+export type InviteState = { link?: string; error?: string };
+
+const INVITE_DAYS = 7;
+
+/** Owner only: makes a single-use link a teammate opens to create their own login. */
+export async function createInviteAction(): Promise<InviteState> {
+  const { user, isOwner } = await requireLogin();
+  if (!isOwner) return { error: "Only the account owner can invite people." };
+  const token = randomBytes(24).toString("base64url");
+  await db.invite.create({
+    data: { ownerId: user.id, tokenHash: sha256(token), expiresAt: new Date(Date.now() + INVITE_DAYS * 24 * 60 * 60 * 1000) },
+  });
+  revalidatePath("/team");
+  return { link: appUrl(`/join/${token}`).toString() };
+}
+
+export async function revokeInviteAction(form: FormData) {
+  const { user, isOwner } = await requireLogin();
+  if (!isOwner) return;
+  await db.invite.deleteMany({ where: { id: String(form.get("id")), ownerId: user.id, usedAt: null } });
+  revalidatePath("/team");
+}
+
+/** Owner only: removes a teammate's login and signs them out everywhere. */
+export async function removeMemberAction(form: FormData) {
+  const { user, isOwner } = await requireLogin();
+  if (!isOwner) return;
+  await db.member.deleteMany({ where: { id: String(form.get("id")), ownerId: user.id } });
+  revalidatePath("/team");
 }

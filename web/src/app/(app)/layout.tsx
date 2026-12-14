@@ -1,16 +1,17 @@
 import Link from "next/link";
-import { requireUser } from "@/lib/auth";
+import { requireLogin } from "@/lib/auth";
 import { logout } from "../(auth)/actions";
 
 const NAV = [
   { href: "/inventory", label: "Inventory" },
   { href: "/connections", label: "Connections" },
   { href: "/analytics", label: "Analytics" },
+  { href: "/team", label: "Team" },
   { href: "/phone", label: "📷 Phone app" },
 ];
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const user = await requireUser();
+  const login = await requireLogin();
   return (
     <div className="min-h-screen">
       <header className="border-b border-stone-200 bg-white">
@@ -22,7 +23,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             ))}
           </nav>
           <div className="ml-auto flex items-center gap-3 text-sm text-stone-500">
-            <span className="hidden sm:inline">{user.email}</span>
+            <span className="hidden sm:inline">{login.email}</span>
             <form action={logout}><button className="text-stone-600 hover:text-stone-900">Sign out</button></form>
           </div>
         </div>

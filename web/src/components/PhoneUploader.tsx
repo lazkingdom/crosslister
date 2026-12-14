@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { prepareImage } from "@/lib/image-client";
 
 type Pending = { key: string; preview: string; state: "uploading" | "error"; error?: string };
@@ -11,6 +11,25 @@ export function PhoneUploader({ itemId, initial }: { itemId: string; initial: st
   const [pending, setPending] = useState<Pending[]>([]);
   const camera = useRef<HTMLInputElement>(null);
   const library = useRef<HTMLInputElement>(null);
+
+  // Stay in step with the computer: photos added or deleted there show up here within a few seconds.
+  useEffect(() => {
+    const refresh = async () => {
+      if (document.hidden) return;
+      try {
+        const res = await fetch(`/api/items/${itemId}/photos`, { cache: "no-store" });
+        if (res.ok) setPhotos(((await res.json()) as { files: string[] }).files);
+      } catch {
+        /* offline; try again next tick */
+      }
+    };
+    const timer = setInterval(refresh, 4000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [itemId]);
 
   async function handle(files: FileList | null) {
     if (!files?.length) return;
@@ -26,7 +45,7 @@ export function PhoneUploader({ itemId, initial }: { itemId: string; initial: st
         const res = await fetch(`/api/items/${itemId}/photos`, { method: "POST", body });
         const json = await res.json();
         if (!res.ok) throw new Error(json.error ?? "Upload failed");
-        setPhotos((ph) => [...ph, ...json.files]);
+        setPhotos((ph) => [...ph, ...json.files.filter((f: string) => !ph.includes(f))]);
         setPending((p) => p.filter((x) => x.key !== key));
         URL.revokeObjectURL(preview);
       } catch (e) {

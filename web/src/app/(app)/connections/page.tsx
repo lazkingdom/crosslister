@@ -1,4 +1,4 @@
-import { requireUser } from "@/lib/auth";
+import { requireLogin } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { ebayConfigured, type EbaySettings } from "@/lib/marketplaces/ebay";
 import { TokenGenerator } from "@/components/TokenGenerator";
@@ -15,13 +15,18 @@ const ERRORS: Record<string, string> = {
 };
 
 export default async function ConnectionsPage({ searchParams }: { searchParams: Promise<{ error?: string; connected?: string; saved?: string; refreshed?: string }> }) {
-  const user = await requireUser();
+  const login = await requireLogin();
+  const { user } = login;
   const { error, connected, saved, refreshed } = await searchParams;
   const ebay = await db.marketplaceAccount.findUnique({
     where: { userId_marketplace: { userId: user.id, marketplace: "EBAY" } },
   });
   const settings = (ebay?.settings ?? {}) as EbaySettings;
-  const seen = user.extensionLastSeen;
+  // The extension may run on several teammates' computers; show the most recent check-in.
+  const others = await db.member.findMany({ where: { ownerId: user.id }, select: { extensionLastSeen: true } });
+  const seen = [user.extensionLastSeen, ...others.map((m) => m.extensionLastSeen)]
+    .filter((d): d is Date => Boolean(d))
+    .sort((a, b) => b.getTime() - a.getTime())[0];
   const online = seen && Date.now() - seen.getTime() < 10 * 60 * 1000;
 
   return (
@@ -39,7 +44,7 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
           <span className="text-xs text-stone-500">Official API · {process.env.EBAY_ENV === "production" ? "production" : "sandbox"}</span>
           <div className="ml-auto">
             {ebay ? (
-              <form action={disconnectEbay}><button className="btn-danger">Disconnect</button></form>
+              login.isOwner && <form action={disconnectEbay}><button className="btn-danger">Disconnect</button></form>
             ) : (
               <a className="btn-primary" href="/api/ebay/connect" aria-disabled={!ebayConfigured()}>Connect eBay</a>
             )}
@@ -83,7 +88,7 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
           <li>Generate a token below and paste it, plus this site&apos;s address, into the extension popup.</li>
           <li>Log in to Poshmark and Mercari in the same Chrome profile.</li>
         </ol>
-        <TokenGenerator hasToken={Boolean(user.extensionTokenHash)} />
+        <TokenGenerator hasToken={Boolean((login.member ?? user).extensionTokenHash)} />
       </section>
     </div>
   );

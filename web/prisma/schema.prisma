@@ -67,12 +67,45 @@ model User {
   items              Item[]
   accounts           MarketplaceAccount[]
   tasks              Task[]
+  members            Member[]
+  invites            Invite[]
+}
+
+/// A teammate's own login to the owner's account: same inventory, connections and listings.
+model Member {
+  id                 String    @id @default(cuid())
+  ownerId            String
+  owner              User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  email              String    @unique
+  name               String?
+  passwordHash       String
+  extensionTokenHash String?   @unique
+  extensionLastSeen  DateTime?
+  createdAt          DateTime  @default(now())
+  sessions           Session[]
+
+  @@index([ownerId])
+}
+
+/// A single-use link the owner sends to add a teammate.
+model Invite {
+  id        String    @id @default(cuid())
+  ownerId   String
+  owner     User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([ownerId])
 }
 
 model Session {
   id        String   @id // sha256 of the cookie token
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  memberId  String?
+  member    Member?  @relation(fields: [memberId], references: [id], onDelete: Cascade)
   expiresAt DateTime
   createdAt DateTime @default(now())
 

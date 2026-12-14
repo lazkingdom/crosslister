@@ -87,6 +87,19 @@ export function ItemForm({ initial = {} }: { initial?: ItemFormValues }) {
     return () => clearInterval(timer);
   }, [values.id]);
 
+  // Photos already on the server are deleted right away, so the phone app sees it too.
+  async function removePhoto(name: string) {
+    removed.current.add(name);
+    setImages((imgs) => imgs.filter((x) => x !== name));
+    if (!values.id || !lastServer.current.includes(name)) return;
+    try {
+      const res = await fetch(`/api/items/${values.id}/photos?file=${encodeURIComponent(name)}`, { method: "DELETE" });
+      if (res.ok) lastServer.current = ((await res.json()) as { files: string[] }).files;
+    } catch {
+      /* it is still removed when the form is saved */
+    }
+  }
+
   const set = (key: keyof ItemFormValues) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
     setValues((v) => ({ ...v, [key]: e.target.value }));
 
@@ -172,10 +185,7 @@ export function ItemForm({ initial = {} }: { initial?: ItemFormValues }) {
                 <button type="button" onClick={() => move(i, -1)}>◀</button>
                 <button
                   type="button"
-                  onClick={() => {
-                    removed.current.add(name);
-                    setImages((imgs) => imgs.filter((x) => x !== name));
-                  }}
+                  onClick={() => removePhoto(name)}
                 >
                   Remove
                 </button>
