@@ -67,3 +67,17 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
   await db.item.update({ where: { id }, data: { updatedAt: new Date() } });
   return NextResponse.json({ files: rest.map((r) => r.fileName) });
 }
+
+/** Make one photo the cover (first photo). Body: { cover: fileName }. */
+export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  if (!(await ownedItem(req, id))) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const { cover } = (await req.json().catch(() => ({}))) as { cover?: string };
+  const images = await db.itemImage.findMany({ where: { itemId: id }, orderBy: { position: "asc" } });
+  const chosen = images.find((i) => i.fileName === cover);
+  if (!chosen) return NextResponse.json({ error: "That photo isn't on this item anymore" }, { status: 400 });
+  const ordered = [chosen, ...images.filter((i) => i.id !== chosen.id)];
+  await db.$transaction(ordered.map((img, i) => db.itemImage.update({ where: { id: img.id }, data: { position: i } })));
+  await db.item.update({ where: { id }, data: { updatedAt: new Date() } });
+  return NextResponse.json({ files: ordered.map((i) => i.fileName) });
+}

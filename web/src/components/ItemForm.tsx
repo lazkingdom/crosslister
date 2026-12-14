@@ -73,11 +73,18 @@ export function ItemForm({ initial = {} }: { initial?: ItemFormValues }) {
         if (!res.ok) return;
         const { files, now } = (await res.json()) as { files: string[]; now: number };
         const gone = lastServer.current.filter((f) => !files.includes(f));
+        // Order changed elsewhere (e.g. a new cover picked on the phone): follow it.
+        const reordered = files.join() !== lastServer.current.filter((f) => files.includes(f)).concat(files.filter((f) => !lastServer.current.includes(f))).join();
         lastServer.current = files;
         setImages((imgs) => {
           const kept = imgs.filter((f) => !gone.includes(f));
           const fresh = files.filter((f) => !kept.includes(f) && !removed.current.has(f));
-          return fresh.length || kept.length !== imgs.length ? [...kept, ...fresh] : imgs;
+          const next = [...kept, ...fresh];
+          if (reordered) {
+            const onServer = files.filter((f) => next.includes(f));
+            return [...onServer, ...next.filter((f) => !files.includes(f))];
+          }
+          return fresh.length || kept.length !== imgs.length ? next : imgs;
         });
         setSyncedAt(now);
       } catch {
@@ -97,6 +104,22 @@ export function ItemForm({ initial = {} }: { initial?: ItemFormValues }) {
       if (res.ok) lastServer.current = ((await res.json()) as { files: string[] }).files;
     } catch {
       /* it is still removed when the form is saved */
+    }
+  }
+
+  // Picking a cover is saved right away, so the phone app shows it too.
+  async function makeCover(name: string) {
+    setImages((imgs) => [name, ...imgs.filter((x) => x !== name)]);
+    if (!values.id || !lastServer.current.includes(name)) return;
+    try {
+      const res = await fetch(`/api/items/${values.id}/photos`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ cover: name }),
+      });
+      if (res.ok) lastServer.current = ((await res.json()) as { files: string[] }).files;
+    } catch {
+      /* the new order is still saved with the form */
     }
   }
 
@@ -181,6 +204,17 @@ export function ItemForm({ initial = {} }: { initial?: ItemFormValues }) {
             <div key={name} className="group relative aspect-square overflow-hidden rounded-lg border border-stone-200 bg-stone-100">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={`/api/uploads/${name}`} alt="" className="h-full w-full object-cover" />
+              {i === 0 ? (
+                <span className="absolute left-1 top-1 rounded bg-emerald-700 px-1.5 text-[10px] font-medium text-white">★ Cover</span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => makeCover(name)}
+                  className="absolute left-1 top-1 rounded bg-black/60 px-1.5 text-[10px] text-white opacity-0 group-hover:opacity-100"
+                >
+                  Make cover
+                </button>
+              )}
               <div className="absolute inset-x-0 bottom-0 flex justify-between bg-black/50 p-1 text-xs text-white opacity-0 group-hover:opacity-100">
                 <button type="button" onClick={() => move(i, -1)}>◀</button>
                 <button

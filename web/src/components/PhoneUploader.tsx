@@ -71,6 +71,22 @@ export function PhoneUploader({ itemId, initial }: { itemId: string; initial: st
     }
   }
 
+  async function makeCover(name: string) {
+    setPhotos((ph) => [name, ...ph.filter((x) => x !== name)]);
+    try {
+      const res = await fetch(`/api/items/${itemId}/photos`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ cover: name }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error ?? "Couldn't change the cover");
+      setPhotos(json.files);
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Couldn't change the cover");
+    }
+  }
+
   const uploading = pending.some((p) => p.state === "uploading");
 
   return (
@@ -103,7 +119,17 @@ export function PhoneUploader({ itemId, initial }: { itemId: string; initial: st
             >
               ✕
             </button>
-            {i === 0 && <span className="absolute left-1 top-1 rounded bg-black/60 px-1.5 text-[10px] text-white">Cover</span>}
+            {i === 0 ? (
+              <span className="absolute left-1 top-1 rounded bg-emerald-700 px-1.5 py-0.5 text-[10px] font-medium text-white">★ Cover</span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => makeCover(name)}
+                className="absolute inset-x-1 bottom-1 rounded bg-black/60 py-1 text-[11px] text-white"
+              >
+                Make cover
+              </button>
+            )}
           </div>
         ))}
         {pending.map((p) => (
