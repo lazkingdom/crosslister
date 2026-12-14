@@ -2,7 +2,7 @@ import { requireLogin } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { ebayConfigured, type EbaySettings } from "@/lib/marketplaces/ebay";
 import { TokenGenerator } from "@/components/TokenGenerator";
-import { disconnectEbay, refreshEbayPoliciesAction, saveEbaySettings } from "../actions";
+import { checkEbaySalesAction, disconnectEbay, refreshEbayPoliciesAction, saveEbaySettings } from "../actions";
 
 const ERRORS: Record<string, string> = {
   ebay_not_configured: "eBay keys are missing. Add EBAY_CLIENT_ID, EBAY_CLIENT_SECRET and EBAY_RUNAME to .env.",
@@ -11,13 +11,14 @@ const ERRORS: Record<string, string> = {
   ebay_restart:
     "The eBay sign-in took too long or was started somewhere else. Click Connect eBay below to start again (if you just created your eBay account, you're already signed in, so it will be quick).",
   ebay_policies: "Couldn't load your policies from eBay. Wait a minute and click Refresh policies again; if it keeps failing, click Disconnect and Connect eBay again.",
+  ebay_sync: "Checking eBay for sales failed. The error is shown in the eBay box below.",
   ebay_failed: "eBay accepted the sign-in but the app couldn't finish connecting. Check EBAY_CLIENT_ID, EBAY_CLIENT_SECRET and EBAY_RUNAME in Railway, then try again.",
 };
 
-export default async function ConnectionsPage({ searchParams }: { searchParams: Promise<{ error?: string; connected?: string; saved?: string; refreshed?: string }> }) {
+export default async function ConnectionsPage({ searchParams }: { searchParams: Promise<{ error?: string; connected?: string; saved?: string; refreshed?: string; checked?: string }> }) {
   const login = await requireLogin();
   const { user } = login;
-  const { error, connected, saved, refreshed } = await searchParams;
+  const { error, connected, saved, refreshed, checked } = await searchParams;
   const ebay = await db.marketplaceAccount.findUnique({
     where: { userId_marketplace: { userId: user.id, marketplace: "EBAY" } },
   });
@@ -35,6 +36,11 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
       {error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{ERRORS[error] ?? error}</p>}
       {connected && <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">eBay connected ✓</p>}
       {saved && <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">eBay settings saved ✓</p>}
+      {checked !== undefined && (
+        <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">
+          Checked eBay ✓ {checked === "0" ? "No new sales." : `${checked} new sale(s) recorded, and those items are being removed from your other sites.`}
+        </p>
+      )}
       {refreshed && <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">Policies refreshed from eBay ✓</p>}
 
       <section className="card space-y-4">
@@ -72,6 +78,21 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
               </p>
             )}
           </form>
+        )}
+        {ebay && (
+          <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-stone-100 pt-4 text-sm">
+            <div>
+              <div className="font-medium">Automatic sale check</div>
+              <div className="text-stone-500">
+                Every 10 minutes Crosslister checks eBay for new sales and removes sold items from your other sites.
+                {" "}Last checked: {ebay.lastSyncedAt ? ebay.lastSyncedAt.toLocaleString("en-US", { timeZone: "America/New_York", dateStyle: "medium", timeStyle: "short" }) + " (Eastern)" : "not yet"}
+              </div>
+              {ebay.lastSyncError && <div className="mt-1 text-red-600">Last check failed: {ebay.lastSyncError}</div>}
+            </div>
+            <form action={checkEbaySalesAction} className="ml-auto">
+              <button className="btn-secondary">Check for sales now</button>
+            </form>
+          </div>
         )}
       </section>
 

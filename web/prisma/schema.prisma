@@ -164,6 +164,8 @@ model MarketplaceAccount {
   expiresAt    DateTime?
   settings     Json        @default("{}")
   lastSyncedAt DateTime?
+  /// Error from the last automatic sale check, if it failed.
+  lastSyncError String?
   createdAt    DateTime    @default(now())
   updatedAt    DateTime    @updatedAt
 

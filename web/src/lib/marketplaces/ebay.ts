@@ -340,8 +340,10 @@ type EbayOrder = {
 
 /** Fetch recent paid orders so sold items can be delisted everywhere else. */
 export async function fetchRecentEbayOrders(account: MarketplaceAccount) {
-  const since = account.lastSyncedAt ?? new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-  const filter = `creationdate:[${new Date(since.getTime() - 60 * 60 * 1000).toISOString()}..]`;
+  // Always look back a few days: an order can be paid well after it was created, and
+  // sales already recorded are skipped, so re-reading them is harmless.
+  const days = account.lastSyncedAt ? 3 : 7;
+  const filter = `creationdate:[${new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString()}..]`;
   const res = await ebayFetch<{ orders?: EbayOrder[] }>(
     account,
     `/sell/fulfillment/v1/order?filter=${encodeURIComponent(filter)}&limit=200`,

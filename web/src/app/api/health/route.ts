@@ -17,6 +17,12 @@ export async function GET() {
   } catch (e) {
     report.storedPhotos = `error (database update missing?): ${e instanceof Error ? e.message.split("\n").pop() : String(e)}`;
   }
+  try {
+    const last = await db.marketplaceAccount.findFirst({ where: { marketplace: "EBAY" }, orderBy: { lastSyncedAt: { sort: "desc", nulls: "last" } } });
+    report.ebaySaleCheck = last ? { lastRun: last.lastSyncedAt?.toISOString() ?? "not yet", ok: !last.lastSyncError } : "no eBay account connected";
+  } catch {
+    /* ignore */
+  }
   const user = await getCurrentUser().catch(() => null);
   if (user) {
     const photos = await db.itemImage.findMany({

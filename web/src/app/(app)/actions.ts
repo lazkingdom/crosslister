@@ -8,6 +8,7 @@ import { db } from "@/lib/db";
 import { issueExtensionToken, requireLogin, requireUser, sha256 } from "@/lib/auth";
 import { appUrl } from "@/lib/app-url";
 import { crosslistItem, delistListing, markItemSold } from "@/lib/crosslist";
+import { syncAllEbaySales } from "@/lib/sync";
 import { refreshPolicies, type EbaySettings } from "@/lib/marketplaces/ebay";
 import { CONDITIONS, MARKETPLACES } from "@/lib/marketplaces";
 import { toCents } from "@/lib/money";
@@ -215,4 +216,13 @@ export async function removeMemberAction(form: FormData) {
   if (!isOwner) return;
   await db.member.deleteMany({ where: { id: String(form.get("id")), ownerId: user.id } });
   revalidatePath("/team");
+}
+
+/** "Check for sales now" on the Connections page. */
+export async function checkEbaySalesAction() {
+  const user = await requireUser();
+  const result = await syncAllEbaySales(user.id);
+  revalidatePath("/connections");
+  revalidatePath("/inventory");
+  redirect(result.errors.length ? "/connections?error=ebay_sync" : `/connections?checked=${result.sales}`);
 }
