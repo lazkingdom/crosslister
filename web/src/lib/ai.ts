@@ -4,8 +4,15 @@ import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import { readImage } from "./storage";
 
-// Reads ANTHROPIC_API_KEY from the environment.
-const client = new Anthropic();
+// Created on first use so a missing key gives a clear message instead of crashing the route.
+let client: Anthropic | null = null;
+export class AINotConfiguredError extends Error {}
+function getClient() {
+  if (!process.env.ANTHROPIC_API_KEY) {
+    throw new AINotConfiguredError("The AI writer isn't set up yet: add ANTHROPIC_API_KEY in Railway → Variables.");
+  }
+  return (client ??= new Anthropic());
+}
 
 export const ListingDraftSchema = z.object({
   title: z.string().describe("Marketplace title, max 80 characters, keyword-rich: brand, item type, key details, size"),
@@ -52,7 +59,7 @@ export async function generateListingDraft(imageFileNames: string[], notes?: str
       : "Write the listing for this item.",
   });
 
-  const response = await client.beta.messages.parse({
+  const response = await getClient().beta.messages.parse({
     model: "claude-opus-5-5",
     max_tokens: 16000,
     system: SYSTEM,
