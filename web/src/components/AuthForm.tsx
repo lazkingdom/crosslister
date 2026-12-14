@@ -7,14 +7,17 @@ import type { AuthState } from "@/app/(auth)/actions";
 export function AuthForm({
   mode,
   action,
+  next,
 }: {
   mode: "login" | "signup";
+  next?: string;
   action: (prev: AuthState, form: FormData) => Promise<AuthState>;
 }) {
   const [state, formAction, pending] = useActionState(action, {});
   return (
     <div className="flex min-h-screen items-center justify-center p-6">
       <form action={formAction} className="card w-full max-w-sm space-y-4">
+        <input type="hidden" name="next" value={next ?? ""} />
         <div>
           <h1 className="text-2xl font-semibold">Crosslister</h1>
           <p className="text-sm text-stone-500">{mode === "login" ? "Sign in to your account" : "Create your account"}</p>
@@ -47,9 +50,9 @@ export function AuthForm({
         </button>
         <p className="text-center text-sm text-stone-500">
           {mode === "login" ? (
-            <>No account? <Link className="text-emerald-700 underline" href="/signup">Sign up</Link></>
+            <>No account? <Link className="text-emerald-700 underline" href={next ? `/signup?next=${encodeURIComponent(next)}` : "/signup"}>Sign up</Link></>
           ) : (
-            <>Have an account? <Link className="text-emerald-700 underline" href="/login">Sign in</Link></>
+            <>Have an account? <Link className="text-emerald-700 underline" href={next ? `/login?next=${encodeURIComponent(next)}` : "/login"}>Sign in</Link></>
           )}
         </p>
       </form>

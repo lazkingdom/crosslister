@@ -112,8 +112,9 @@ model ItemImage {
   id       String @id @default(cuid())
   itemId   String
   item     Item   @relation(fields: [itemId], references: [id], onDelete: Cascade)
-  fileName String // stored file name under UPLOAD_DIR
-  position Int    @default(0)
+  fileName  String // stored file name under UPLOAD_DIR
+  position  Int      @default(0)
+  createdAt DateTime @default(now())
 
   @@index([itemId])
 }

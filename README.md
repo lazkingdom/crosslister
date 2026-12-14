@@ -16,6 +16,7 @@ List an item once, then post it to eBay, Poshmark and Mercari from one place. Wh
 - **eBay**: connect with eBay's official login. Items are posted through eBay's Inventory API (category auto-suggested), and can be ended from the app.
 - **Poshmark & Mercari**: the extension opens the listing form, uploads the photos and fills in the fields. You pick category/size and click *List*. The extension saves the new listing's link automatically.
 - **Auto-delist**: when an item sells (eBay sales are detected automatically, other sites can be marked sold with one click), every other listing for it is removed. eBay is removed through the API; Poshmark/Mercari through the extension.
+- **Phone camera app**: open `/capture` on your phone (or scan the QR code on the *Phone app* page), pick or start an item and take photos. They upload straight to that item and appear on your computer automatically. Add it to your home screen to use it like an app.
 - **Analytics**: items sold, revenue, profit after fees/shipping/cost, average days to sell, and sales per marketplace.
 
 ### How each marketplace is reached

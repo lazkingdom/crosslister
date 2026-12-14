@@ -67,10 +67,18 @@ export async function saveItem(_prev: SaveState, form: FormData): Promise<SaveSt
     itemId = created.id;
   }
 
+  // Keep photos uploaded from the phone after this form last synced, even if the form didn't show them yet.
+  const syncedAt = new Date(Number(form.get("imagesSyncedAt")) || 0);
+  const arrivedLater = await db.itemImage.findMany({
+    where: { itemId: itemId!, createdAt: { gt: syncedAt }, fileName: { notIn: imageFileNames } },
+    orderBy: { position: "asc" },
+  });
+  const finalNames = [...imageFileNames, ...arrivedLater.map((i) => i.fileName)].slice(0, 24);
+
   await db.itemImage.deleteMany({ where: { itemId: itemId! } });
-  if (imageFileNames.length) {
+  if (finalNames.length) {
     await db.itemImage.createMany({
-      data: imageFileNames.slice(0, 24).map((fileName, position) => ({ itemId: itemId!, fileName, position })),
+      data: finalNames.map((fileName, position) => ({ itemId: itemId!, fileName, position })),
     });
   }
   revalidatePath("/inventory");

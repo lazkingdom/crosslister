@@ -12,6 +12,7 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
   const user = await requireUser();
   const { id } = await params;
   const { saved } = await searchParams;
+  const loadedAt = Date.now(); // before reading photos, so nothing added meanwhile is missed
   const item = await db.item.findFirst({
     where: { id, userId: user.id },
     include: {
@@ -151,6 +152,7 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
           ebayCategoryId: attrs.ebayCategoryId,
           originalPrice: attrs.originalPrice,
           images: item.images.map((i) => i.fileName),
+          loadedAt,
         }}
       />
 

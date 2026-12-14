@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useRef, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import { saveItem, type SaveState } from "@/app/(app)/actions";
 import { CONDITIONS } from "@/lib/marketplaces";
 
@@ -23,6 +23,8 @@ export type ItemFormValues = {
   ebayCategoryId?: string;
   originalPrice?: string;
   images?: string[];
+  /** Server time when the photos above were read. */
+  loadedAt?: number;
 };
 
 type Draft = {
@@ -53,6 +55,31 @@ export function ItemForm({ initial = {} }: { initial?: ItemFormValues }) {
   const [aiInfo, setAiInfo] = useState<{ note: string; flaws: string[]; range: string } | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  // Time of the last photo sync with the server; photos added after this (e.g. from the phone) are kept on save.
+  const [syncedAt, setSyncedAt] = useState(() => initial.loadedAt ?? Date.now());
+  const removed = useRef(new Set<string>());
+
+  // Show photos taken on the phone while this page is open.
+  useEffect(() => {
+    if (!values.id) return;
+    const id = values.id;
+    const timer = setInterval(async () => {
+      if (document.hidden) return;
+      try {
+        const res = await fetch(`/api/items/${id}/photos`, { cache: "no-store" });
+        if (!res.ok) return;
+        const { files, now } = (await res.json()) as { files: string[]; now: number };
+        setImages((imgs) => {
+          const fresh = files.filter((f) => !imgs.includes(f) && !removed.current.has(f));
+          return fresh.length ? [...imgs, ...fresh] : imgs;
+        });
+        setSyncedAt(now);
+      } catch {
+        /* offline; try again next tick */
+      }
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [values.id]);
 
   const set = (key: keyof ItemFormValues) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
     setValues((v) => ({ ...v, [key]: e.target.value }));
@@ -116,6 +143,7 @@ export function ItemForm({ initial = {} }: { initial?: ItemFormValues }) {
     <form action={formAction} className="grid gap-6 lg:grid-cols-[1fr_1.3fr]">
       <input type="hidden" name="id" value={values.id ?? ""} />
       <input type="hidden" name="images" value={JSON.stringify(images)} />
+      <input type="hidden" name="imagesSyncedAt" value={syncedAt} />
 
       <section className="card space-y-4">
         <div className="flex items-center justify-between">
@@ -136,7 +164,15 @@ export function ItemForm({ initial = {} }: { initial?: ItemFormValues }) {
               <img src={`/api/uploads/${name}`} alt="" className="h-full w-full object-cover" />
               <div className="absolute inset-x-0 bottom-0 flex justify-between bg-black/50 p-1 text-xs text-white opacity-0 group-hover:opacity-100">
                 <button type="button" onClick={() => move(i, -1)}>◀</button>
-                <button type="button" onClick={() => setImages((imgs) => imgs.filter((x) => x !== name))}>Remove</button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    removed.current.add(name);
+                    setImages((imgs) => imgs.filter((x) => x !== name));
+                  }}
+                >
+                  Remove
+                </button>
                 <button type="button" onClick={() => move(i, 1)}>▶</button>
               </div>
             </div>

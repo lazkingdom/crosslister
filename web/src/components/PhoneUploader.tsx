@@ -1,0 +1,95 @@
+"use client";
+
+import { useRef, useState } from "react";
+
+const MAX_SIDE = 2000; // px — plenty for marketplaces, and uploads stay fast on mobile data
+
+/** Shrink and re-encode a phone photo as JPEG (also turns iPhone HEIC photos into JPEG). */
+async function prepare(file: File): Promise<File> {
+  try {
+    const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+    const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/jpeg", 0.85));
+    if (!blob) return file;
+    return new File([blob], file.name.replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg" });
+  } catch {
+    return file; // browser can't decode it; let the server decide
+  }
+}
+
+type Pending = { key: string; preview: string; state: "uploading" | "error"; error?: string };
+
+export function PhoneUploader({ itemId, initial }: { itemId: string; initial: string[] }) {
+  const [photos, setPhotos] = useState<string[]>(initial);
+  const [pending, setPending] = useState<Pending[]>([]);
+  const camera = useRef<HTMLInputElement>(null);
+  const library = useRef<HTMLInputElement>(null);
+
+  async function handle(files: FileList | null) {
+    if (!files?.length) return;
+    // Upload one at a time so a weak signal doesn't fail the whole batch.
+    for (const original of Array.from(files)) {
+      const key = `${Date.now()}-${Math.random()}`;
+      const preview = URL.createObjectURL(original);
+      setPending((p) => [...p, { key, preview, state: "uploading" }]);
+      const file = await prepare(original);
+      const body = new FormData();
+      body.append("files", file);
+      try {
+        const res = await fetch(`/api/items/${itemId}/photos`, { method: "POST", body });
+        const json = await res.json();
+        if (!res.ok) throw new Error(json.error ?? "Upload failed");
+        setPhotos((ph) => [...ph, ...json.files]);
+        setPending((p) => p.filter((x) => x.key !== key));
+        URL.revokeObjectURL(preview);
+      } catch (e) {
+        setPending((p) =>
+          p.map((x) => (x.key === key ? { ...x, state: "error", error: e instanceof Error ? e.message : "Upload failed" } : x)),
+        );
+      }
+    }
+  }
+
+  const uploading = pending.some((p) => p.state === "uploading");
+
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 gap-3">
+        <button className="btn-primary py-5 text-base" onClick={() => camera.current?.click()}>📷 Take photo</button>
+        <button className="btn-secondary py-5 text-base" onClick={() => library.current?.click()}>🖼️ From library</button>
+      </div>
+      {/* capture="environment" opens the back camera directly on phones */}
+      <input ref={camera} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { handle(e.target.files); e.target.value = ""; }} />
+      <input ref={library} type="file" accept="image/*" multiple hidden onChange={(e) => { handle(e.target.files); e.target.value = ""; }} />
+
+      <div className="flex items-center justify-between text-sm">
+        <span className="font-medium">{photos.length} photo{photos.length === 1 ? "" : "s"}</span>
+        {uploading && <span className="text-emerald-700">Uploading…</span>}
+        {!uploading && photos.length > 0 && pending.length === 0 && <span className="text-emerald-700">All uploaded ✓</span>}
+      </div>
+
+      <div className="grid grid-cols-3 gap-2">
+        {photos.map((name, i) => (
+          <div key={name} className="relative aspect-square overflow-hidden rounded-lg bg-stone-200">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={`/api/uploads/${name}`} alt="" className="h-full w-full object-cover" />
+            {i === 0 && <span className="absolute left-1 top-1 rounded bg-black/60 px-1.5 text-[10px] text-white">Cover</span>}
+          </div>
+        ))}
+        {pending.map((p) => (
+          <div key={p.key} className="relative aspect-square overflow-hidden rounded-lg bg-stone-200">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={p.preview} alt="" className="h-full w-full object-cover opacity-50" />
+            <span className={`absolute inset-x-0 bottom-0 p-1 text-center text-[10px] text-white ${p.state === "error" ? "bg-red-600" : "bg-black/60"}`}>
+              {p.state === "error" ? p.error : "Uploading…"}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

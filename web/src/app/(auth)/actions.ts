@@ -6,6 +6,12 @@ import { createSession, destroySession, hashPassword, verifyPassword } from "@/l
 
 export type AuthState = { error?: string };
 
+// Only allow redirects to pages on this site.
+const safeNext = (form: FormData) => {
+  const next = String(form.get("next") ?? "");
+  return next.startsWith("/") && !next.startsWith("//") ? next : "/inventory";
+};
+
 export async function signup(_prev: AuthState, form: FormData): Promise<AuthState> {
   const email = String(form.get("email") ?? "").trim().toLowerCase();
   const password = String(form.get("password") ?? "");
@@ -15,7 +21,7 @@ export async function signup(_prev: AuthState, form: FormData): Promise<AuthStat
   if (await db.user.findUnique({ where: { email } })) return { error: "An account with this email already exists." };
   const user = await db.user.create({ data: { email, name, passwordHash: await hashPassword(password) } });
   await createSession(user.id);
-  redirect("/inventory");
+  redirect(safeNext(form));
 }
 
 export async function login(_prev: AuthState, form: FormData): Promise<AuthState> {
@@ -24,7 +30,7 @@ export async function login(_prev: AuthState, form: FormData): Promise<AuthState
   const user = await db.user.findUnique({ where: { email } });
   if (!user || !(await verifyPassword(password, user.passwordHash))) return { error: "Wrong email or password." };
   await createSession(user.id);
-  redirect("/inventory");
+  redirect(safeNext(form));
 }
 
 export async function logout() {
