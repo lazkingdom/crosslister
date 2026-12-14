@@ -6,8 +6,11 @@ import { disconnectEbay, refreshEbayPoliciesAction, saveEbaySettings } from "../
 
 const ERRORS: Record<string, string> = {
   ebay_not_configured: "eBay keys are missing. Add EBAY_CLIENT_ID, EBAY_CLIENT_SECRET and EBAY_RUNAME to .env.",
-  ebay_denied: "eBay connection was cancelled.",
-  ebay_failed: "eBay connection failed. Check your keys and RuName, then try again.",
+  ebay_denied: "eBay connection was cancelled or declined. Click Connect eBay to try again.",
+  ebay_no_code: "eBay didn't send back a sign-in code. Click Connect eBay to try again.",
+  ebay_restart:
+    "The eBay sign-in took too long or was started somewhere else. Click Connect eBay below to start again (if you just created your eBay account, you're already signed in, so it will be quick).",
+  ebay_failed: "eBay accepted the sign-in but the app couldn't finish connecting. Check EBAY_CLIENT_ID, EBAY_CLIENT_SECRET and EBAY_RUNAME in Railway, then try again.",
 };
 
 export default async function ConnectionsPage({ searchParams }: { searchParams: Promise<{ error?: string; connected?: string }> }) {
