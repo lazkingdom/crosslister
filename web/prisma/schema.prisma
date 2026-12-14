@@ -191,3 +191,11 @@ model Sale {
   @@unique([marketplace, externalOrderId])
   @@index([itemId])
 }
+
+/// Photo bytes, stored in the database so they survive redeploys (no disk/volume needed).
+model StoredImage {
+  fileName  String   @id
+  mediaType String
+  data      Bytes
+  createdAt DateTime @default(now())
+}

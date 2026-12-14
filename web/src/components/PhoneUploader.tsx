@@ -1,25 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-
-const MAX_SIDE = 2000; // px — plenty for marketplaces, and uploads stay fast on mobile data
-
-/** Shrink and re-encode a phone photo as JPEG (also turns iPhone HEIC photos into JPEG). */
-async function prepare(file: File): Promise<File> {
-  try {
-    const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
-    const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.round(bitmap.width * scale);
-    canvas.height = Math.round(bitmap.height * scale);
-    canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/jpeg", 0.85));
-    if (!blob) return file;
-    return new File([blob], file.name.replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg" });
-  } catch {
-    return file; // browser can't decode it; let the server decide
-  }
-}
+import { prepareImage } from "@/lib/image-client";
 
 type Pending = { key: string; preview: string; state: "uploading" | "error"; error?: string };
 
@@ -36,7 +18,7 @@ export function PhoneUploader({ itemId, initial }: { itemId: string; initial: st
       const key = `${Date.now()}-${Math.random()}`;
       const preview = URL.createObjectURL(original);
       setPending((p) => [...p, { key, preview, state: "uploading" }]);
-      const file = await prepare(original);
+      const file = await prepareImage(original);
       const body = new FormData();
       body.append("files", file);
       try {

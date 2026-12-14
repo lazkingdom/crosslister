@@ -111,9 +111,10 @@ export async function markItemSold(
 ) {
   const item = await db.item.findFirstOrThrow({ where: { id: itemId, userId }, include: { listings: true } });
 
+  // Same sale reported twice (e.g. the eBay sync runs again): record it only once.
   if (sale.externalOrderId) {
-    const existing = await db.sale.findUnique({
-      where: { marketplace_externalOrderId: { marketplace: sale.marketplace, externalOrderId: sale.externalOrderId } },
+    const existing = await db.sale.findFirst({
+      where: { marketplace: sale.marketplace, externalOrderId: sale.externalOrderId, item: { userId } },
     });
     if (existing) return existing;
   }

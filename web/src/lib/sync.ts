@@ -31,7 +31,7 @@ export async function syncAllEbaySales() {
             marketplace: "EBAY",
             salePriceCents: toCents(line.lineItemCost.value) ?? 0,
             feesCents: perItemFee,
-            externalOrderId: `${order.orderId}:${line.sku ?? line.legacyItemId}`,
+            externalOrderId: `${order.orderId}:${line.sku ?? line.legacyItemId}:${item.id}`,
             soldAt: new Date(order.creationDate),
           });
           summary.sales++;

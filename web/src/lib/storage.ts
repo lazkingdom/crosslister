@@ -1,10 +1,12 @@
 import "server-only";
-import { mkdir, readFile, writeFile } from "fs/promises";
+import { readFile } from "fs/promises";
 import path from "path";
 import { randomBytes } from "crypto";
+import { db } from "./db";
 
-// Local-disk storage. For production on serverless hosts, swap this file for S3/R2 storage.
-const UPLOAD_DIR = path.resolve(process.env.UPLOAD_DIR ?? "./uploads");
+// Photos are stored in the database, so they survive redeploys on hosts like Railway
+// without any disk/volume setup. Files from older versions on UPLOAD_DIR are still read.
+const LEGACY_UPLOAD_DIR = path.resolve(process.env.UPLOAD_DIR ?? "./uploads");
 
 export const ALLOWED_IMAGE_TYPES: Record<string, string> = {
   "image/jpeg": "jpg",
@@ -21,22 +23,31 @@ export const MEDIA_TYPES: Record<string, "image/jpeg" | "image/png" | "image/web
 };
 
 const SAFE_NAME = /^[a-zA-Z0-9_-]+\.(jpg|png|webp|gif)$/;
+const MAX_BYTES = 12 * 1024 * 1024;
 
 export async function saveImage(file: File): Promise<string> {
   const ext = ALLOWED_IMAGE_TYPES[file.type];
-  if (!ext) throw new Error(`Unsupported image type: ${file.type || "unknown"}`);
-  if (file.size > 12 * 1024 * 1024) throw new Error("Image is larger than 12 MB");
-  await mkdir(UPLOAD_DIR, { recursive: true });
-  const name = `${randomBytes(16).toString("hex")}.${ext}`;
-  await writeFile(path.join(UPLOAD_DIR, name), Buffer.from(await file.arrayBuffer()));
-  return name;
+  if (!ext) {
+    throw new Error(
+      file.type === "image/heic" || file.type === "image/heif"
+        ? "iPhone HEIC photos aren't supported here. Use the phone app, or set iPhone Camera → Formats → Most Compatible."
+        : `Unsupported image type: ${file.type || "unknown"}`,
+    );
+  }
+  if (file.size > MAX_BYTES) throw new Error("Image is larger than 12 MB");
+  const fileName = `${randomBytes(16).toString("hex")}.${ext}`;
+  await db.storedImage.create({
+    data: { fileName, mediaType: file.type, data: Buffer.from(await file.arrayBuffer()) },
+  });
+  return fileName;
 }
 
 export async function readImage(fileName: string) {
   if (!SAFE_NAME.test(fileName)) throw new Error("Invalid file name");
-  const ext = fileName.split(".").pop()!;
-  const data = await readFile(path.join(UPLOAD_DIR, fileName));
-  return { data, mediaType: MEDIA_TYPES[ext] };
+  const stored = await db.storedImage.findUnique({ where: { fileName } });
+  if (stored) return { data: Buffer.from(stored.data), mediaType: MEDIA_TYPES[fileName.split(".").pop()!] };
+  const data = await readFile(path.join(LEGACY_UPLOAD_DIR, fileName));
+  return { data, mediaType: MEDIA_TYPES[fileName.split(".").pop()!] };
 }
 
 /** Public URL for an image; marketplaces fetch photos from here. */

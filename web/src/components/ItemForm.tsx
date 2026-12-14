@@ -3,6 +3,7 @@
 import { useActionState, useEffect, useRef, useState } from "react";
 import { saveItem, type SaveState } from "@/app/(app)/actions";
 import { CONDITIONS } from "@/lib/marketplaces";
+import { prepareImage } from "@/lib/image-client";
 
 export type ItemFormValues = {
   id?: string;
@@ -89,7 +90,7 @@ export function ItemForm({ initial = {} }: { initial?: ItemFormValues }) {
     setUploading(true);
     setMessage(null);
     const body = new FormData();
-    Array.from(files).forEach((f) => body.append("files", f));
+    for (const f of Array.from(files)) body.append("files", await prepareImage(f));
     const res = await fetch("/api/uploads", { method: "POST", body });
     const json = await res.json();
     setUploading(false);
@@ -188,7 +189,7 @@ export function ItemForm({ initial = {} }: { initial?: ItemFormValues }) {
         <input
           ref={fileInput}
           type="file"
-          accept="image/jpeg,image/png,image/webp"
+          accept="image/*"
           multiple
           hidden
           onChange={(e) => upload(e.target.files)}

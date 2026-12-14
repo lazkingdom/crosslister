@@ -100,7 +100,7 @@ On Vercel, use Vercel Cron; on a server, use `cron`.
 
 ## Deploying
 
-Any Node host with Postgres works (Railway, Render, Fly.io, a VPS). Note that uploaded photos are saved to disk (`UPLOAD_DIR`), so pick a host with a persistent disk, or replace `web/src/lib/storage.ts` with S3/R2 storage before using a serverless host such as Vercel.
+Any Node host with Postgres works (Railway, Render, Fly.io, a VPS). Photos are stored in the database (resized to about 0.3–0.6 MB each before upload), so no disk or volume is needed. `UPLOAD_DIR` is only read for photos saved by older versions.
 
 ```bash
 cd web && npm ci && npx prisma migrate deploy && npm run build && npm start
@@ -126,4 +126,4 @@ extension/content/*.js             form filling per marketplace
 - Detect Poshmark/Mercari sales automatically through the extension
 - Bulk actions, price drops and relisting
 - Photo editing (background removal, cropping)
-- S3/R2 photo storage for serverless hosting
+- Move photos to S3/R2 storage once the catalog grows large

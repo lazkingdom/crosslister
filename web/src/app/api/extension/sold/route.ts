@@ -20,7 +20,8 @@ export async function POST(req: Request) {
   await markItemSold(user.id, listing.itemId, {
     marketplace: listing.marketplace,
     salePriceCents: toCents(body.price ?? null) ?? listing.priceCents ?? 0,
-    externalOrderId: body.orderId ?? `listing:${body.externalId}`,
+    // Our own listing id is unique across all users; marketplace ids might not be.
+    externalOrderId: body.orderId ? `${user.id}:${body.orderId}` : `listing:${listing.id}`,
   });
   return json({ ok: true });
 }
