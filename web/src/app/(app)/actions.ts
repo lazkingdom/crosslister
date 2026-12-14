@@ -139,6 +139,7 @@ export async function saveEbaySettings(form: FormData) {
   };
   await db.marketplaceAccount.update({ where: { id: account.id }, data: { settings } });
   revalidatePath("/connections");
+  redirect("/connections?saved=ebay");
 }
 
 export async function refreshEbayPoliciesAction() {
@@ -146,8 +147,17 @@ export async function refreshEbayPoliciesAction() {
   const account = await db.marketplaceAccount.findUnique({
     where: { userId_marketplace: { userId: user.id, marketplace: "EBAY" } },
   });
-  if (account) await refreshPolicies(account);
+  let result = "refreshed=ebay";
+  if (account) {
+    try {
+      await refreshPolicies(account);
+    } catch (e) {
+      console.error("Refreshing eBay policies failed", e);
+      result = "error=ebay_policies";
+    }
+  }
   revalidatePath("/connections");
+  redirect(`/connections?${result}`);
 }
 
 export async function disconnectEbay() {

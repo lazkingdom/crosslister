@@ -10,12 +10,13 @@ const ERRORS: Record<string, string> = {
   ebay_no_code: "eBay didn't send back a sign-in code. Click Connect eBay to try again.",
   ebay_restart:
     "The eBay sign-in took too long or was started somewhere else. Click Connect eBay below to start again (if you just created your eBay account, you're already signed in, so it will be quick).",
+  ebay_policies: "Couldn't load your policies from eBay. Wait a minute and click Refresh policies again; if it keeps failing, click Disconnect and Connect eBay again.",
   ebay_failed: "eBay accepted the sign-in but the app couldn't finish connecting. Check EBAY_CLIENT_ID, EBAY_CLIENT_SECRET and EBAY_RUNAME in Railway, then try again.",
 };
 
-export default async function ConnectionsPage({ searchParams }: { searchParams: Promise<{ error?: string; connected?: string }> }) {
+export default async function ConnectionsPage({ searchParams }: { searchParams: Promise<{ error?: string; connected?: string; saved?: string; refreshed?: string }> }) {
   const user = await requireUser();
-  const { error, connected } = await searchParams;
+  const { error, connected, saved, refreshed } = await searchParams;
   const ebay = await db.marketplaceAccount.findUnique({
     where: { userId_marketplace: { userId: user.id, marketplace: "EBAY" } },
   });
@@ -28,6 +29,8 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
       <h1 className="text-2xl font-semibold">Connections</h1>
       {error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{ERRORS[error] ?? error}</p>}
       {connected && <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">eBay connected ✓</p>}
+      {saved && <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">eBay settings saved ✓</p>}
+      {refreshed && <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">Policies refreshed from eBay ✓</p>}
 
       <section className="card space-y-4">
         <div className="flex items-center gap-3">
