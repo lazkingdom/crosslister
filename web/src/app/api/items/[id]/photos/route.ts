@@ -48,3 +48,22 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     return NextResponse.json({ error: e instanceof Error ? e.message : "Upload failed" }, { status: 400 });
   }
 }
+
+/** Remove one photo from an item (the phone app's ✕ button). */
+export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  if (!(await ownedItem(req, id))) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const file = new URL(req.url).searchParams.get("file");
+  if (!file) return NextResponse.json({ error: "Which photo?" }, { status: 400 });
+
+  await db.itemImage.deleteMany({ where: { itemId: id, fileName: file } });
+  // Re-number the rest so the first photo stays the cover.
+  const rest = await db.itemImage.findMany({ where: { itemId: id }, orderBy: { position: "asc" } });
+  await db.$transaction(rest.map((img, i) => db.itemImage.update({ where: { id: img.id }, data: { position: i } })));
+  // Free the stored bytes unless another item still uses this photo.
+  if ((await db.itemImage.count({ where: { fileName: file } })) === 0) {
+    await db.storedImage.deleteMany({ where: { fileName: file } });
+  }
+  await db.item.update({ where: { id }, data: { updatedAt: new Date() } });
+  return NextResponse.json({ files: rest.map((r) => r.fileName) });
+}

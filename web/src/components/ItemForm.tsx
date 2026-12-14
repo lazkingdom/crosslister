@@ -59,6 +59,8 @@ export function ItemForm({ initial = {} }: { initial?: ItemFormValues }) {
   // Time of the last photo sync with the server; photos added after this (e.g. from the phone) are kept on save.
   const [syncedAt, setSyncedAt] = useState(() => initial.loadedAt ?? Date.now());
   const removed = useRef(new Set<string>());
+  // What the server had at the last check, so photos deleted on the phone disappear here too.
+  const lastServer = useRef<string[]>(initial.images ?? []);
 
   // Show photos taken on the phone while this page is open.
   useEffect(() => {
@@ -70,9 +72,12 @@ export function ItemForm({ initial = {} }: { initial?: ItemFormValues }) {
         const res = await fetch(`/api/items/${id}/photos`, { cache: "no-store" });
         if (!res.ok) return;
         const { files, now } = (await res.json()) as { files: string[]; now: number };
+        const gone = lastServer.current.filter((f) => !files.includes(f));
+        lastServer.current = files;
         setImages((imgs) => {
-          const fresh = files.filter((f) => !imgs.includes(f) && !removed.current.has(f));
-          return fresh.length ? [...imgs, ...fresh] : imgs;
+          const kept = imgs.filter((f) => !gone.includes(f));
+          const fresh = files.filter((f) => !kept.includes(f) && !removed.current.has(f));
+          return fresh.length || kept.length !== imgs.length ? [...kept, ...fresh] : imgs;
         });
         setSyncedAt(now);
       } catch {

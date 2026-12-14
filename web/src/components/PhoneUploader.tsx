@@ -7,6 +7,7 @@ type Pending = { key: string; preview: string; state: "uploading" | "error"; err
 
 export function PhoneUploader({ itemId, initial }: { itemId: string; initial: string[] }) {
   const [photos, setPhotos] = useState<string[]>(initial);
+  const [deleting, setDeleting] = useState<string[]>([]);
   const [pending, setPending] = useState<Pending[]>([]);
   const camera = useRef<HTMLInputElement>(null);
   const library = useRef<HTMLInputElement>(null);
@@ -36,6 +37,21 @@ export function PhoneUploader({ itemId, initial }: { itemId: string; initial: st
     }
   }
 
+  async function remove(name: string) {
+    if (!confirm("Delete this photo?")) return;
+    setDeleting((d) => [...d, name]);
+    try {
+      const res = await fetch(`/api/items/${itemId}/photos?file=${encodeURIComponent(name)}`, { method: "DELETE" });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error ?? "Delete failed");
+      setPhotos(json.files);
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Delete failed");
+    } finally {
+      setDeleting((d) => d.filter((x) => x !== name));
+    }
+  }
+
   const uploading = pending.some((p) => p.state === "uploading");
 
   return (
@@ -58,7 +74,16 @@ export function PhoneUploader({ itemId, initial }: { itemId: string; initial: st
         {photos.map((name, i) => (
           <div key={name} className="relative aspect-square overflow-hidden rounded-lg bg-stone-200">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={`/api/uploads/${name}`} alt="" className="h-full w-full object-cover" />
+            <img src={`/api/uploads/${name}`} alt="" className={`h-full w-full object-cover ${deleting.includes(name) ? "opacity-30" : ""}`} />
+            <button
+              type="button"
+              aria-label="Delete photo"
+              disabled={deleting.includes(name)}
+              onClick={() => remove(name)}
+              className="absolute right-1 top-1 flex h-8 w-8 items-center justify-center rounded-full bg-black/70 text-base text-white"
+            >
+              ✕
+            </button>
             {i === 0 && <span className="absolute left-1 top-1 rounded bg-black/60 px-1.5 text-[10px] text-white">Cover</span>}
           </div>
         ))}
