@@ -46,7 +46,10 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
           <input type="hidden" name="status" value={status} />
           <input className="input w-56" name="q" defaultValue={q} placeholder="Search title, brand, SKU" />
         </form>
-        <Link href="/inventory/new" className="btn-primary">+ New item</Link>
+        <div className="flex gap-2">
+          <Link href="/inventory/import" className="btn-secondary">Import from eBay</Link>
+          <Link href="/inventory/new" className="btn-primary">+ New item</Link>
+        </div>
       </div>
 
       {items.length === 0 ? (

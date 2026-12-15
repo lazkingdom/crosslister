@@ -2,7 +2,8 @@ import "server-only";
 import type { Marketplace } from "@prisma/client";
 import { db } from "./db";
 import { marketplaceInfo } from "./marketplaces";
-import { publishToEbay, withdrawFromEbay, EbayError } from "./marketplaces/ebay";
+import { getEbayAccount, publishToEbay, withdrawFromEbay, EbayError } from "./marketplaces/ebay";
+import { endEbayListing } from "./marketplaces/ebay-trading";
 
 const errorMessage = (e: unknown) =>
   e instanceof EbayError || e instanceof Error ? e.message : "Unexpected error";
@@ -88,6 +89,12 @@ export async function delistListing(userId: string, listingId: string, reason: "
       if (listing.marketplace === "EBAY") {
         const offerId = (listing.meta as { offerId?: string })?.offerId;
         if (offerId) await withdrawFromEbay(userId, offerId);
+        // Listings imported from eBay were made on eBay's site: end them through the Trading API.
+        else if (listing.externalId) {
+          const account = await getEbayAccount(userId);
+          if (!account) throw new Error("eBay is not connected.");
+          await endEbayListing(account, listing.externalId);
+        }
       }
       await db.listing.update({ where: { id: listingId }, data: { status: "DELISTED", delistedAt: new Date(), error: null } });
     } catch (e) {

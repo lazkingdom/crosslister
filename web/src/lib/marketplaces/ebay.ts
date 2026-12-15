@@ -116,7 +116,7 @@ export async function exchangeCode(userId: string, code: string) {
   return account;
 }
 
-async function accessToken(account: MarketplaceAccount) {
+export async function accessToken(account: MarketplaceAccount) {
   if (account.accessToken && account.expiresAt && account.expiresAt > new Date()) return account.accessToken;
   if (!account.refreshToken) throw new EbayError("eBay is not connected. Reconnect it on the Connections page.");
   const tok = await tokenRequest({
