@@ -239,4 +239,6 @@ model StoredImage {
   mediaType String
   data      Bytes
   createdAt DateTime @default(now())
+  /// Set once the photo has been checked for (and shrunk from) a too-large size.
+  sizeChecked Boolean @default(false)
 }

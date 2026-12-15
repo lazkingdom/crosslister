@@ -55,3 +55,34 @@ export function imageUrl(fileName: string, absolute = false) {
   const rel = `/api/uploads/${fileName}`;
   return absolute ? `${(process.env.APP_URL ?? "").replace(/\/$/, "")}${rel}` : rel;
 }
+
+/** Re-encode a large photo to at most 2000px on the long side (like phone uploads). */
+export async function shrinkPhoto(data: Buffer): Promise<Buffer> {
+  const sharp = (await import("sharp")).default;
+  return sharp(data).rotate().resize({ width: 2000, height: 2000, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 85 }).toBuffer();
+}
+
+/** Shrink stored photos larger than 2000px (e.g. full-size originals imported from eBay). Each is checked once. */
+export async function shrinkLargeStoredPhotos(limit = 30) {
+  const rows = await db.$queryRaw<{ fileName: string }[]>`
+    SELECT "fileName" FROM "StoredImage" WHERE NOT "sizeChecked" AND octet_length(data) > 1500000 LIMIT ${limit}`;
+  let shrunk = 0;
+  const sharp = (await import("sharp")).default;
+  for (const { fileName } of rows) {
+    const img = await db.storedImage.findUnique({ where: { fileName } });
+    if (!img) continue;
+    try {
+      const meta = await sharp(Buffer.from(img.data)).metadata();
+      if (Math.max(meta.width ?? 0, meta.height ?? 0) > 2000) {
+        const small = await shrinkPhoto(Buffer.from(img.data));
+        await db.storedImage.update({ where: { fileName }, data: { data: new Uint8Array(small), mediaType: "image/jpeg", sizeChecked: true } });
+        shrunk++;
+        continue;
+      }
+    } catch (e) {
+      console.error("Could not shrink photo", fileName, e);
+    }
+    await db.storedImage.update({ where: { fileName }, data: { sizeChecked: true } });
+  }
+  return shrunk;
+}

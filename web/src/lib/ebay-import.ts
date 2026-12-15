@@ -2,7 +2,7 @@ import "server-only";
 import { randomBytes } from "crypto";
 import type { MarketplaceAccount } from "@prisma/client";
 import { db } from "./db";
-import { saveImage } from "./storage";
+import { saveImage, shrinkPhoto } from "./storage";
 import { getEbayListing } from "./marketplaces/ebay-trading";
 import { ebaySnapshot } from "./crosslist";
 
@@ -10,9 +10,10 @@ import { ebaySnapshot } from "./crosslist";
 async function copyPhoto(url: string) {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`photo ${res.status}`);
-  const type = (res.headers.get("content-type") ?? "image/jpeg").split(";")[0];
-  const bytes = new Uint8Array(await res.arrayBuffer());
-  return saveImage(new File([bytes], `ebay.${type.split("/")[1] ?? "jpg"}`, { type }));
+  const original = Buffer.from(await res.arrayBuffer());
+  // eBay serves full-size originals; store them at the same size as phone uploads.
+  const small = await shrinkPhoto(original);
+  return saveImage(new File([new Uint8Array(small)], "ebay.jpg", { type: "image/jpeg" }));
 }
 
 /**

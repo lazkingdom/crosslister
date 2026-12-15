@@ -157,16 +157,15 @@ async function run(task, cfg) {
 
 async function inject(tabId, active) {
   const mp = MARKETPLACES[active.marketplace];
-  let images = [];
-  if (active.type === "POST") {
-    images = await Promise.all(active.task.item.images.slice(0, 16).map(toDataUrl));
-  }
+  // Only photo links are passed; the page downloads them itself. Sending the photos
+  // themselves can exceed Chrome's message size limit with many large photos.
+  const imageUrls = active.type === "POST" ? active.task.item.images.slice(0, 20) : [];
   await chrome.scripting.executeScript({ target: { tabId }, files: ["content/common.js", mp.script] });
   await chrome.tabs.sendMessage(tabId, {
     kind: "cl-run",
     type: active.type,
     task: active.task,
-    images,
+    imageUrls,
   });
 }
 
@@ -231,6 +230,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const m = String(msg.url).match(MARKETPLACES[active.marketplace].listingPattern);
         if (m) await finish({ success: true, externalId: m[2], url: String(msg.url).split("?")[0] });
         else sendResponse({ error: "That doesn't look like a listing link" });
+        return;
+      }
+      case "cl-photo": {
+        // One listing photo for the page that's filling in a form.
+        try {
+          sendResponse({ dataUrl: await toDataUrl(msg.url) });
+        } catch (e) {
+          sendResponse({ error: e.message });
+        }
         return;
       }
       case "cl-poll-now":

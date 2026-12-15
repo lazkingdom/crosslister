@@ -81,7 +81,7 @@ export async function delistListing(userId: string, listingId: string, reason: "
       where: { listingId, status: { in: ["PENDING", "CLAIMED"] } },
       data: { status: "FAILED", error: "Cancelled" },
     });
-    await db.listing.update({ where: { id: listingId }, data: { status: "DELISTED", delistedAt: new Date() } });
+    await db.listing.update({ where: { id: listingId }, data: { status: "DELISTED", delistedAt: new Date(), error: null } });
     return;
   }
 

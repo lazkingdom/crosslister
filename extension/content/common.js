@@ -65,11 +65,35 @@
     return new File([bytes], `photo-${i + 1}.${type.split("/")[1] || "jpg"}`, { type });
   }
 
-  /** Put photos into a file input as if the user had picked them. */
-  async function uploadImages(input, dataUrls) {
-    if (!input || !dataUrls.length) return false;
+  /** Download a listing photo, shrinking it if it's very large (marketplaces resize anyway). */
+  async function loadPhoto(url, i) {
+    // The extension's background downloads it (no page security rules apply there) and hands
+    // over one photo at a time, which stays well under Chrome's message size limit.
+    const reply = await chrome.runtime.sendMessage({ kind: "cl-photo", url });
+    if (!reply?.dataUrl) throw new Error(reply?.error || "Photo download failed");
+    let blob = dataUrlToFile(reply.dataUrl, i);
+    if (blob.size > 1.5 * 1024 * 1024 && typeof createImageBitmap === "function") {
+      try {
+        const bmp = await createImageBitmap(blob);
+        const scale = Math.min(1, 2048 / Math.max(bmp.width, bmp.height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(bmp.width * scale);
+        canvas.height = Math.round(bmp.height * scale);
+        canvas.getContext("2d").drawImage(bmp, 0, 0, canvas.width, canvas.height);
+        blob = await new Promise((r) => canvas.toBlob(r, "image/jpeg", 0.88));
+      } catch {
+        /* keep the original */
+      }
+    }
+    const type = blob.type || "image/jpeg";
+    return new File([blob], `photo-${i + 1}.${type.split("/")[1] || "jpg"}`, { type });
+  }
+
+  /** Put photos into a file input as if the user had picked them. Accepts Files or data URLs. */
+  async function uploadImages(input, photos) {
+    if (!input || !photos.length) return false;
     const dt = new DataTransfer();
-    dataUrls.forEach((d, i) => dt.items.add(dataUrlToFile(d, i)));
+    photos.forEach((p, i) => dt.items.add(typeof p === "string" ? dataUrlToFile(p, i) : p));
     input.files = dt.files;
     input.dispatchEvent(new Event("input", { bubbles: true }));
     input.dispatchEvent(new Event("change", { bubbles: true }));
@@ -199,6 +223,14 @@
   chrome.runtime.onMessage.addListener((msg) => {
     if (msg.kind !== "cl-run" || !window.CL_ADAPTER) return;
     const fn = msg.type === "POST" ? window.CL_ADAPTER.post : window.CL_ADAPTER.delist;
-    Promise.resolve(fn(msg)).catch((e) => report({ success: false, error: e?.message || String(e) }));
+    (async () => {
+      if (msg.imageUrls) {
+        banner(`Getting ${msg.imageUrls.length} photo(s) ready…`);
+        msg.images = [];
+        for (let i = 0; i < msg.imageUrls.length; i++) msg.images.push(await loadPhoto(msg.imageUrls[i], i));
+        document.getElementById("cl-banner")?.remove();
+      }
+      return fn(msg);
+    })().catch((e) => report({ success: false, error: e?.message || String(e) }));
   });
 })();
