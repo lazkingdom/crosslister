@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 @utility input {
-  @apply w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm shadow-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20;
+  @apply w-full rounded-lg border border-stone-300 bg-surface px-3 py-2 text-sm shadow-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20;
 }
 @utility label {
   @apply mb-1 block text-xs font-medium uppercase tracking-wide text-stone-500;
@@ -13,11 +13,85 @@
   @apply btn bg-emerald-700 text-white hover:bg-emerald-800;
 }
 @utility btn-secondary {
-  @apply btn border border-stone-300 bg-white text-stone-800 hover:bg-stone-100;
+  @apply btn border border-stone-300 bg-surface text-stone-800 hover:bg-stone-100;
 }
 @utility btn-danger {
-  @apply btn border border-red-200 bg-white text-red-700 hover:bg-red-50;
+  @apply btn border border-red-200 bg-surface text-red-700 hover:bg-red-50;
 }
 @utility card {
-  @apply rounded-xl border border-stone-200 bg-white p-5 shadow-sm;
+  @apply rounded-xl border border-stone-200 bg-surface p-5 shadow-sm;
+}
+
+/* ---- Dark mode ----------------------------------------------------------------------
+   The page uses the light palette by name (stone-50, emerald-800…). In dark mode the
+   palette itself is swapped: greys flip from light to dark, and the pale accent tints
+   become deep ones, so every page follows without per-element dark: classes.
+   The <html> element gets class "dark" from the theme script in layout.tsx. */
+@theme {
+  --color-surface: #fff;
+}
+
+html.dark {
+  color-scheme: dark;
+  --color-surface: oklch(21.5% 0.006 56);
+
+  --color-stone-50: oklch(17% 0.005 56);
+  --color-stone-100: oklch(25% 0.006 56);
+  --color-stone-200: oklch(31% 0.007 56);
+  --color-stone-300: oklch(39% 0.008 56);
+  --color-stone-400: oklch(56% 0.01 56);
+  --color-stone-500: oklch(68% 0.01 56);
+  --color-stone-600: oklch(76% 0.008 56);
+  --color-stone-700: oklch(84% 0.006 56);
+  --color-stone-800: oklch(90% 0.004 56);
+  --color-stone-900: oklch(95% 0.002 56);
+  --color-stone-950: oklch(98% 0.001 56);
+
+  --color-emerald-50: oklch(27% 0.045 166);
+  --color-emerald-100: oklch(31% 0.055 166);
+  --color-emerald-200: oklch(38% 0.07 166);
+  --color-emerald-800: oklch(84% 0.12 165);
+  --color-emerald-900: oklch(89% 0.09 165);
+  --color-emerald-950: oklch(94% 0.05 165);
+
+  --color-amber-50: oklch(28% 0.05 60);
+  --color-amber-100: oklch(32% 0.06 60);
+  --color-amber-200: oklch(39% 0.08 60);
+  --color-amber-800: oklch(86% 0.12 85);
+  --color-amber-900: oklch(90% 0.09 90);
+  --color-amber-950: oklch(95% 0.05 95);
+
+  --color-red-50: oklch(27% 0.06 25);
+  --color-red-100: oklch(31% 0.08 25);
+  --color-red-200: oklch(40% 0.1 25);
+  --color-red-800: oklch(82% 0.1 20);
+  --color-red-900: oklch(88% 0.07 18);
+  --color-red-950: oklch(94% 0.04 18);
+
+  --color-sky-50: oklch(27% 0.05 240);
+  --color-sky-100: oklch(31% 0.06 240);
+  --color-sky-200: oklch(39% 0.08 240);
+  --color-sky-800: oklch(84% 0.09 235);
+  --color-sky-900: oklch(89% 0.07 236);
+  --color-sky-950: oklch(94% 0.04 236);
+}
+
+/* Mid-tone text that is too dark to read on a dark background. */
+html.dark .text-emerald-700,
+html.dark .hover\:text-emerald-700:hover {
+  color: var(--color-emerald-400);
+}
+html.dark .text-red-600,
+html.dark .text-red-700 {
+  color: var(--color-red-400);
+}
+html.dark .text-amber-700 {
+  color: var(--color-amber-400);
+}
+/* Primary buttons keep white text; hover goes lighter instead of to the (now light) 800. */
+html.dark .btn-primary:hover {
+  background-color: var(--color-emerald-600);
+}
+html.dark .shadow-sm {
+  --tw-shadow-color: rgb(0 0 0 / 0.4);
 }

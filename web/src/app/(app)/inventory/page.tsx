@@ -36,7 +36,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
             <Link
               key={f.id}
               href={`/inventory?status=${f.id}${q ? `&q=${encodeURIComponent(q)}` : ""}`}
-              className={`rounded-md px-3 py-1 ${status === f.id ? "bg-white shadow-sm" : "text-stone-600"}`}
+              className={`rounded-md px-3 py-1 ${status === f.id ? "bg-surface shadow-sm" : "text-stone-600"}`}
             >
               {f.label}
             </Link>
@@ -55,7 +55,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
           <Link href="/inventory/new" className="btn-primary">Add your first item</Link>
         </div>
       ) : (
-        <div className="overflow-hidden rounded-xl border border-stone-200 bg-white">
+        <div className="overflow-hidden rounded-xl border border-stone-200 bg-surface">
           <table className="w-full text-sm">
             <thead className="bg-stone-50 text-left text-xs uppercase tracking-wide text-stone-500">
               <tr>

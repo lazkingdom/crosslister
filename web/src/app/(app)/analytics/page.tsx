@@ -43,7 +43,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
         <h1 className="text-2xl font-semibold">Analytics</h1>
         <div className="ml-auto flex gap-1 rounded-lg bg-stone-100 p-1 text-sm">
           {["7", "30", "90", "365", "all"].map((d) => (
-            <a key={d} href={`?days=${d}`} className={`rounded-md px-3 py-1 ${days === d ? "bg-white shadow-sm" : "text-stone-600"}`}>
+            <a key={d} href={`?days=${d}`} className={`rounded-md px-3 py-1 ${days === d ? "bg-surface shadow-sm" : "text-stone-600"}`}>
               {d === "all" ? "All time" : `${d}d`}
             </a>
           ))}

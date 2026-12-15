@@ -15,7 +15,7 @@ export function InviteCreator() {
       {state.link && (
         <div className="space-y-2 rounded-lg bg-emerald-50 p-3 text-sm">
           <p className="font-medium text-emerald-900">Send this link to your teammate (text or email). It works once and expires in 7 days.</p>
-          <code className="block select-all break-all rounded bg-white p-2 font-mono text-xs">{state.link}</code>
+          <code className="block select-all break-all rounded bg-surface p-2 font-mono text-xs">{state.link}</code>
           <button
             type="button"
             className="btn-secondary"

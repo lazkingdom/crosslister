@@ -29,7 +29,7 @@ export default async function CapturePage({ searchParams }: { searchParams: Prom
         <form className="mb-3">
           <input className="input" name="q" defaultValue={q} placeholder="Search your items" />
         </form>
-        <div className="divide-y divide-stone-100 overflow-hidden rounded-xl border border-stone-200 bg-white">
+        <div className="divide-y divide-stone-100 overflow-hidden rounded-xl border border-stone-200 bg-surface">
           {items.length === 0 && <p className="p-4 text-sm text-stone-500">No items yet. Start a new one above.</p>}
           {items.map((item) => (
             <Link key={item.id} href={`/capture/${item.id}`} className="flex items-center gap-3 p-3 active:bg-stone-100">
