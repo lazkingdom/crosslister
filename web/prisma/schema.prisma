@@ -166,6 +166,12 @@ model MarketplaceAccount {
   lastSyncedAt DateTime?
   /// Error from the last automatic sale check, if it failed.
   lastSyncError String?
+  /// Bring in listings created directly on eBay automatically (eBay only).
+  autoImport      Boolean   @default(true)
+  /// Only listings started on eBay after this time are auto-imported (older ones use the Import page).
+  autoImportSince DateTime?
+  lastImportAt    DateTime?
+  lastImportCount Int?
   createdAt    DateTime    @default(now())
   updatedAt    DateTime    @updatedAt
 

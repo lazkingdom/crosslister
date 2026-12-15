@@ -2,7 +2,7 @@ import { requireLogin } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { ebayConfigured, type EbaySettings } from "@/lib/marketplaces/ebay";
 import { TokenGenerator } from "@/components/TokenGenerator";
-import { checkEbaySalesAction, disconnectEbay, refreshEbayPoliciesAction, saveEbaySettings } from "../actions";
+import { checkEbaySalesAction, setEbayAutoImportAction, disconnectEbay, refreshEbayPoliciesAction, saveEbaySettings } from "../actions";
 
 const ERRORS: Record<string, string> = {
   ebay_not_configured: "eBay keys are missing. Add EBAY_CLIENT_ID, EBAY_CLIENT_SECRET and EBAY_RUNAME to .env.",
@@ -91,6 +91,25 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
             </div>
             <form action={checkEbaySalesAction} className="ml-auto">
               <button className="btn-secondary">Check for sales now</button>
+            </form>
+          </div>
+        )}
+        {ebay && (
+          <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-stone-100 pt-4 text-sm">
+            <div>
+              <div className="font-medium">Automatic import</div>
+              <div className="text-stone-500">
+                {ebay.autoImport
+                  ? "On: new listings you create directly on eBay show up in Crosslister within about 10 minutes. Listings from before this was turned on: use Inventory → Import from eBay."
+                  : "Off: use Inventory → Import from eBay to bring in listings made on eBay."}
+                {ebay.autoImport && ebay.lastImportAt && (
+                  <> Last check: {ebay.lastImportAt.toLocaleString("en-US", { timeZone: "America/New_York", dateStyle: "medium", timeStyle: "short" })} (Eastern), {ebay.lastImportCount ?? 0} new.</>
+                )}
+              </div>
+            </div>
+            <form action={setEbayAutoImportAction} className="ml-auto">
+              {!ebay.autoImport && <input type="hidden" name="autoImport" value="on" />}
+              <button className="btn-secondary">{ebay.autoImport ? "Turn off" : "Turn on"}</button>
             </form>
           </div>
         )}

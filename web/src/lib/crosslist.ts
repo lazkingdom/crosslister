@@ -2,8 +2,10 @@ import "server-only";
 import type { Marketplace } from "@prisma/client";
 import { db } from "./db";
 import { marketplaceInfo } from "./marketplaces";
-import { getEbayAccount, publishToEbay, withdrawFromEbay, EbayError } from "./marketplaces/ebay";
-import { endEbayListing } from "./marketplaces/ebay-trading";
+import { fallbackAspects, getEbayAccount, publishToEbay, withdrawFromEbay, EbayError } from "./marketplaces/ebay";
+import { endEbayListing, reviseEbayListing, type EbayRevision } from "./marketplaces/ebay-trading";
+import { imageUrl } from "./storage";
+import type { Item, ItemImage } from "@prisma/client";
 
 const errorMessage = (e: unknown) =>
   e instanceof EbayError || e instanceof Error ? e.message : "Unexpected error";
@@ -154,4 +156,67 @@ export async function markItemSold(
     }
   }
   return created;
+}
+
+/** What Crosslister last sent to eBay for a listing, so an update only changes what was edited. */
+export type EbaySnapshot = {
+  title: string;
+  description: string;
+  priceCents: number;
+  quantity: number;
+  photos: string[];
+  specifics: Record<string, string>;
+};
+
+export function ebaySnapshot(item: Item & { images: ItemImage[] }): EbaySnapshot {
+  const attrs = (item.attributes ?? {}) as Record<string, unknown>;
+  const chosen = (attrs.ebayAspects && typeof attrs.ebayAspects === "object" ? attrs.ebayAspects : {}) as Record<string, string>;
+  return {
+    title: item.title,
+    description: item.description,
+    priceCents: item.priceCents,
+    quantity: item.quantity,
+    photos: [...item.images].sort((a, b) => a.position - b.position).map((i) => i.fileName),
+    specifics: { ...fallbackAspects(item), ...chosen },
+  };
+}
+
+/**
+ * Send an item's current details to its live eBay listing (after the item is edited).
+ * Returns null when the item isn't listed on eBay.
+ */
+export async function pushItemToEbay(userId: string, itemId: string): Promise<{ ok: boolean; error?: string } | null> {
+  const item = await db.item.findFirst({ where: { id: itemId, userId }, include: { images: true, listings: true } });
+  const listing = item?.listings.find((l) => l.marketplace === "EBAY" && l.status === "LISTED");
+  if (!item || !listing) return null;
+  const meta = (listing.meta ?? {}) as { imported?: boolean; pushed?: EbaySnapshot } & Record<string, unknown>;
+  try {
+    if (meta.imported && listing.externalId) {
+      const account = await getEbayAccount(userId);
+      if (!account) throw new Error("eBay is not connected.");
+      const now = ebaySnapshot(item);
+      const before: Partial<EbaySnapshot> = meta.pushed ?? {};
+      const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+      const changes: EbayRevision = {};
+      if (now.title !== before.title) changes.title = now.title;
+      if (now.description !== before.description && now.description.trim()) changes.description = now.description;
+      if (now.priceCents !== before.priceCents) changes.priceCents = now.priceCents;
+      if (now.quantity !== before.quantity) changes.quantity = now.quantity;
+      if (!same(now.photos, before.photos) && now.photos.length) changes.pictures = now.photos.map((f) => imageUrl(f, true));
+      if (!same(now.specifics, before.specifics)) changes.specifics = now.specifics;
+      await reviseEbayListing(account, listing.externalId, changes);
+      await db.listing.update({
+        where: { id: listing.id },
+        data: { priceCents: item.priceCents, error: null, meta: { ...meta, pushed: now } },
+      });
+    } else {
+      await publishToEbay(userId, item, item.priceCents);
+      await db.listing.update({ where: { id: listing.id }, data: { priceCents: item.priceCents, error: null } });
+    }
+    return { ok: true };
+  } catch (e) {
+    const message = errorMessage(e);
+    await db.listing.update({ where: { id: listing.id }, data: { error: `Couldn't update eBay: ${message}` } });
+    return { ok: false, error: message };
+  }
 }

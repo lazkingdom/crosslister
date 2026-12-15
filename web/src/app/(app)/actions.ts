@@ -7,7 +7,7 @@ import { randomBytes } from "crypto";
 import { db } from "@/lib/db";
 import { issueExtensionToken, requireLogin, requireUser, sha256 } from "@/lib/auth";
 import { appUrl } from "@/lib/app-url";
-import { crosslistItem, delistListing, markItemSold } from "@/lib/crosslist";
+import { crosslistItem, delistListing, markItemSold, pushItemToEbay } from "@/lib/crosslist";
 import { syncAllEbaySales } from "@/lib/sync";
 import { refreshPolicies, type EbaySettings } from "@/lib/marketplaces/ebay";
 import { CONDITIONS, MARKETPLACES } from "@/lib/marketplaces";
@@ -99,8 +99,10 @@ export async function saveItem(_prev: SaveState, form: FormData): Promise<SaveSt
       data: finalNames.map((fileName, position) => ({ itemId: itemId!, fileName, position })),
     });
   }
+  // Edits go straight to a live eBay listing.
+  const pushed = id ? await pushItemToEbay(user.id, itemId!) : null;
   revalidatePath("/inventory");
-  redirect(`/inventory/${itemId}?saved=1`);
+  redirect(`/inventory/${itemId}?saved=1${pushed ? `&ebay=${pushed.ok ? "updated" : "failed"}` : ""}`);
 }
 
 export async function deleteItem(form: FormData) {
@@ -241,4 +243,15 @@ export async function checkEbaySalesAction() {
   revalidatePath("/connections");
   revalidatePath("/inventory");
   redirect(result.errors.length ? "/connections?error=ebay_sync" : `/connections?checked=${result.sales}`);
+}
+
+/** Connections page: turn automatic eBay import on or off. */
+export async function setEbayAutoImportAction(form: FormData) {
+  const user = await requireUser();
+  await db.marketplaceAccount.updateMany({
+    where: { userId: user.id, marketplace: "EBAY" },
+    // Turning it on starts fresh: older listings are brought in from the Import page instead.
+    data: form.get("autoImport") === "on" ? { autoImport: true, autoImportSince: new Date() } : { autoImport: false },
+  });
+  revalidatePath("/connections");
 }

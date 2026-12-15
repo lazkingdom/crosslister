@@ -8,10 +8,10 @@ import { ItemForm } from "@/components/ItemForm";
 import { StatusBadge } from "@/components/StatusBadge";
 import { crosslistAction, delistAction, deleteItem, markSoldAction } from "../../actions";
 
-export default async function ItemPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ saved?: string }> }) {
+export default async function ItemPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ saved?: string; ebay?: string }> }) {
   const user = await requireUser();
   const { id } = await params;
-  const { saved } = await searchParams;
+  const { saved, ebay: ebayPush } = await searchParams;
   const loadedAt = Date.now(); // before reading photos, so nothing added meanwhile is missed
   const item = await db.item.findFirst({
     where: { id, userId: user.id },
@@ -40,6 +40,8 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
         <StatusBadge status={item.status} />
         <span className="text-sm text-stone-500">SKU {item.sku}</span>
         {saved && <span className="text-sm text-emerald-700">Saved ✓</span>}
+        {ebayPush === "updated" && <span className="text-sm text-emerald-700">eBay listing updated ✓</span>}
+        {ebayPush === "failed" && <span className="text-sm text-red-600">eBay listing not updated (see eBay below)</span>}
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">

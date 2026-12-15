@@ -419,12 +419,17 @@ export async function publishToEbay(userId: string, item: ItemWithImages, priceC
 
   // Reuse an existing offer for this SKU if there is one.
   let offerId: string | undefined;
+  let liveListingId: string | undefined;
   try {
-    const existing = await ebayFetch<{ offers?: { offerId: string }[] }>(
+    const existing = await ebayFetch<{ offers?: { offerId: string; status?: string; listing?: { listingId?: string; listingStatus?: string } }[] }>(
       account,
       `/sell/inventory/v1/offer?sku=${encodeURIComponent(sku)}&marketplace_id=${MARKETPLACE_ID}`,
     );
-    offerId = existing.offers?.[0]?.offerId;
+    const offer = existing.offers?.[0];
+    offerId = offer?.offerId;
+    if (offer?.status === "PUBLISHED" && offer.listing?.listingId && offer.listing.listingStatus === "ACTIVE") {
+      liveListingId = offer.listing.listingId;
+    }
   } catch (e) {
     if (!(e instanceof EbayError && e.status === 404)) throw e;
   }
@@ -438,9 +443,10 @@ export async function publishToEbay(userId: string, item: ItemWithImages, priceC
     offerId = created.offerId;
   }
 
-  const published = await ebayFetch<{ listingId: string }>(account, `/sell/inventory/v1/offer/${offerId}/publish`, {
-    method: "POST",
-  });
+  // Already live: updating the inventory item and offer above has revised the listing.
+  const published = liveListingId
+    ? { listingId: liveListingId }
+    : await ebayFetch<{ listingId: string }>(account, `/sell/inventory/v1/offer/${offerId}/publish`, { method: "POST" });
   const listingUrl = `${isProd ? "https://www.ebay.com" : "https://sandbox.ebay.com"}/itm/${published.listingId}`;
   return { listingId: published.listingId, offerId, url: listingUrl, categoryId };
 }

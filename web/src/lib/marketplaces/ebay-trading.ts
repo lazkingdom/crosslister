@@ -45,7 +45,7 @@ async function trading<T>(account: MarketplaceAccount, call: string, inner: stri
   return doc as T;
 }
 
-export type ActiveEbayListing = { itemId: string; title: string; price: number; quantity: number; image?: string; url?: string; sku?: string };
+export type ActiveEbayListing = { itemId: string; title: string; price: number; quantity: number; image?: string; url?: string; sku?: string; startTime?: string };
 
 /** All active fixed-price/auction listings on the seller's eBay account. */
 export async function listActiveEbayListings(account: MarketplaceAccount): Promise<ActiveEbayListing[]> {
@@ -67,6 +67,7 @@ export async function listActiveEbayListings(account: MarketplaceAccount): Promi
         image: it.PictureDetails?.GalleryURL ? String(it.PictureDetails.GalleryURL) : undefined,
         url: it.ListingDetails?.ViewItemURL ? String(it.ListingDetails.ViewItemURL) : undefined,
         sku: it.SKU ? String(it.SKU) : undefined,
+        startTime: it.ListingDetails?.StartTime ? String(it.ListingDetails.StartTime) : undefined,
       });
     }
     const pages = Number(doc.ActiveList?.PaginationResult?.TotalNumberOfPages ?? 1);
@@ -182,4 +183,58 @@ export async function endEbayListing(account: MarketplaceAccount, itemId: string
     if (codes.includes("1047") || /already been closed|has ended/i.test(String((e as Error).message))) return;
     throw e;
   }
+}
+
+/** Plain text (as Crosslister stores descriptions) to simple HTML for eBay. */
+export function textToHtml(text: string) {
+  const escape = (t: string) => t.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!);
+  return text
+    .split(/\n{2,}/)
+    .map((block) => {
+      const lines = block.split("\n");
+      if (lines.every((l) => /^\s*[•\-*]\s+/.test(l))) {
+        return `<ul>${lines.map((l) => `<li>${escape(l.replace(/^\s*[•\-*]\s+/, ""))}</li>`).join("")}</ul>`;
+      }
+      return `<p>${lines.map(escape).join("<br>")}</p>`;
+    })
+    .join("");
+}
+
+export type EbayRevision = {
+  title?: string;
+  description?: string;
+  priceCents?: number;
+  /** Number available now (eBay wants available + already sold; worked out here). */
+  quantity?: number;
+  pictures?: string[];
+  specifics?: Record<string, string>;
+};
+
+/** Update a listing created on eBay's site. Only the fields given are changed. */
+export async function reviseEbayListing(account: MarketplaceAccount, itemId: string, r: EbayRevision) {
+  const parts: string[] = [`<ItemID>${esc(itemId)}</ItemID>`];
+  if (r.title !== undefined) parts.push(`<Title>${esc(r.title.slice(0, 80))}</Title>`);
+  if (r.description !== undefined) {
+    parts.push(`<Description><![CDATA[${textToHtml(r.description).replace(/]]>/g, "]]&gt;")}]]></Description>`);
+  }
+  if (r.priceCents !== undefined) parts.push(`<StartPrice>${(r.priceCents / 100).toFixed(2)}</StartPrice>`);
+  if (r.quantity !== undefined) {
+    const doc = await trading<{ Item?: Xml[] }>(account, "GetItem", `<ItemID>${esc(itemId)}</ItemID>`);
+    const sold = Number(doc.Item?.[0]?.SellingStatus?.QuantitySold ?? 0) || 0;
+    parts.push(`<Quantity>${r.quantity + sold}</Quantity>`);
+  }
+  if (r.pictures !== undefined && r.pictures.length) {
+    parts.push(`<PictureDetails>${r.pictures.slice(0, 24).map((u) => `<PictureURL>${esc(u)}</PictureURL>`).join("")}</PictureDetails>`);
+  }
+  if (r.specifics !== undefined) {
+    const list = Object.entries(r.specifics)
+      .filter(([, v]) => v)
+      .map(([k, v]) => {
+        const values = String(v).split(",").map((x) => x.trim()).filter(Boolean);
+        return `<NameValueList><Name>${esc(k)}</Name>${values.map((x) => `<Value>${esc(x)}</Value>`).join("")}</NameValueList>`;
+      });
+    parts.push(`<ItemSpecifics>${list.join("")}</ItemSpecifics>`);
+  }
+  if (parts.length === 1) return;
+  await trading(account, "ReviseItem", `<Item>${parts.join("")}</Item>`);
 }

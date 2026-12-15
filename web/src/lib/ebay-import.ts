@@ -4,6 +4,7 @@ import type { MarketplaceAccount } from "@prisma/client";
 import { db } from "./db";
 import { saveImage } from "./storage";
 import { getEbayListing } from "./marketplaces/ebay-trading";
+import { ebaySnapshot } from "./crosslist";
 
 /** Download a listing photo from eBay and store it like an uploaded photo. */
 async function copyPhoto(url: string) {
@@ -42,7 +43,18 @@ export async function importEbayListing(userId: string, account: MarketplaceAcco
   const spec = d.specifics;
   const pick = (...names: string[]) => names.map((n) => spec[n]).find(Boolean) ?? null;
 
-  const attributes: Record<string, string | number | Record<string, string>> = { ebayAspects: spec };
+  // Brand, size, color, material and style live in the item's own fields (so editing them
+  // updates eBay too); the other item specifics are kept as eBay details.
+  const brand = pick("Brand");
+  const size = pick("Size", "US Shoe Size", "Size (Men's)", "Size (Women's)");
+  const color = pick("Color", "Colour");
+  const ebayAspects = { ...spec };
+  for (const [k, v] of [["Brand", brand], ["Size", size], ["Color", color]] as const) {
+    if (v && ebayAspects[k] === v) delete ebayAspects[k];
+  }
+  if (ebayAspects.Material && ebayAspects.Material === pick("Material")) delete ebayAspects.Material;
+  if (ebayAspects.Style && ebayAspects.Style === pick("Style")) delete ebayAspects.Style;
+  const attributes: Record<string, string | number | Record<string, string>> = { ebayAspects };
   if (d.categoryId) attributes.ebayCategoryId = d.categoryId;
   if (d.categoryName) attributes.ebayCategoryName = d.categoryName;
   const material = pick("Material", "Outer Shell Material", "Fabric Type");
@@ -60,9 +72,9 @@ export async function importEbayListing(userId: string, account: MarketplaceAcco
       sku,
       title: d.title.slice(0, 120),
       description,
-      brand: pick("Brand"),
-      size: pick("Size", "US Shoe Size", "Size (Men's)", "Size (Women's)"),
-      color: pick("Color", "Colour"),
+      brand,
+      size,
+      color,
       category: d.categoryName ?? null,
       condition: d.condition,
       priceCents: Math.round(d.price * 100),
@@ -82,6 +94,13 @@ export async function importEbayListing(userId: string, account: MarketplaceAcco
         },
       },
     },
+  });
+  // Remember what eBay has now, so later edits only send the fields that changed.
+  const full = await db.item.findUniqueOrThrow({ where: { id: item.id }, include: { images: true, listings: true } });
+  const listing = full.listings[0];
+  await db.listing.update({
+    where: { id: listing.id },
+    data: { meta: { imported: true, pushed: ebaySnapshot(full) } },
   });
   return { itemId: item.id, title: item.title, skipped: false, photoErrors };
 }
