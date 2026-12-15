@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ListingLinkForm } from "@/components/ListingLinkForm";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -39,6 +40,11 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
         <h1 className="text-2xl font-semibold">{item.title}</h1>
         <StatusBadge status={item.status} />
         <span className="text-sm text-stone-500">SKU {item.sku}</span>
+        {item.images.length > 0 && (
+          <a href={`/api/items/${item.id}/photos/download`} download className="btn-secondary ml-auto text-sm">
+            ⬇ Download photos ({item.images.length})
+          </a>
+        )}
         {saved && <span className="text-sm text-emerald-700">Saved ✓</span>}
         {ebayPush === "updated" && <span className="text-sm text-emerald-700">eBay listing updated ✓</span>}
         {ebayPush === "failed" && <span className="text-sm text-red-600">eBay listing not updated (see eBay below)</span>}
@@ -92,6 +98,9 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
                     </form>
                   )}
                   {l.error && <p className="w-full text-xs text-red-600">{l.error}</p>}
+                  {l.marketplace !== "EBAY" && (["POSTING", "QUEUED", "ERROR"].includes(l.status) || (l.status === "LISTED" && !l.url)) && (
+                    <ListingLinkForm listingId={l.id} siteName={marketplaceInfo(l.marketplace).name} open={l.status === "POSTING" || (l.status === "LISTED" && !l.url)} />
+                  )}
                 </div>
               ))}
             </div>

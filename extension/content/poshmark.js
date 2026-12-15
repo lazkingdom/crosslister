@@ -38,7 +38,7 @@
 
     CL.banner(
       `Filled what I could for <b>${CL.esc(item.title)}</b>.<br>Please set: <b>${todo.join(", ")}</b>, then click <b>Next</b> and <b>List This Item</b>.` +
-        `<br><small>I'll save the listing link automatically once it's live.</small>`,
+        `<br><small>When it's live I'll save the link by myself. If I can't find it, I'll show a box here to paste it.</small>`,
       [
         { label: "I listed it — paste link", onClick: CL.askForLink },
         { label: "Skip", onClick: CL.skip },

@@ -152,12 +152,43 @@
     document.body.appendChild(box);
   }
 
-  /** Ask the user to paste the listing link if the URL could not be detected automatically. */
+  /** Ask for the listing link with a box right on the page (used when it can't be spotted automatically). */
   function askForLink() {
-    const url = prompt("Paste the link to your new listing:");
-    if (!url) return;
+    linkBanner("Paste the link to your new listing and click <b>Save</b>.");
+  }
+
+  function linkBanner(text) {
+    banner(
+      (text ||
+        "Did you finish listing it? I couldn't spot the new listing on this page.<br>Open your listing, copy the address from the address bar, paste it here and click <b>Save</b>.") +
+        '<div style="display:flex;gap:6px;margin-top:8px"><input id="cl-link" placeholder="https://…" style="flex:1;min-width:0;border:0;border-radius:8px;padding:6px 8px;font:inherit;color:#111;background:#fff"></div>' +
+        '<div id="cl-link-error" style="color:#fecaca;margin-top:4px"></div>',
+      [
+        { label: "Save", primary: true, onClick: saveLink },
+        { label: "Skip", onClick: skip },
+      ],
+    );
+    const input = document.getElementById("cl-link");
+    input.addEventListener("keydown", (e) => {
+      e.stopPropagation(); // keep the site's own keyboard shortcuts out of the way
+      if (e.key === "Enter") saveLink();
+    });
+    input.focus();
+  }
+
+  function saveLink() {
+    const url = document.getElementById("cl-link")?.value.trim();
+    const err = document.getElementById("cl-link-error");
+    if (!url) {
+      if (err) err.textContent = "Paste the link first.";
+      return;
+    }
     chrome.runtime.sendMessage({ kind: "cl-manual-link", url }, (res) => {
-      if (res?.error) alert(res.error);
+      if (res?.error) {
+        if (err) err.textContent = res.error;
+      } else {
+        banner("Saved ✓ Crosslister now shows this item as listed here. You can close this tab.");
+      }
     });
   }
 
@@ -218,7 +249,7 @@
   }
 
   window.CL = {
-    sleep, find, waitFor, setValue, fill, uploadImages, byText, clickText, report, banner, askForLink, skip, esc,
+    sleep, find, waitFor, setValue, fill, uploadImages, byText, clickText, report, banner, askForLink, linkBanner, skip, esc,
     standardPost, standardDelist,
   };
 
@@ -233,7 +264,9 @@
         for (let i = 0; i < msg.imageUrls.length; i++) msg.images.push(await loadPhoto(msg.imageUrls[i], i));
         document.getElementById("cl-banner")?.remove();
       }
-      return fn(msg);
+      await fn(msg);
+      // Tell the helper the form is filled, so it watches for the finished listing from here on.
+      if (msg.type === "POST") chrome.runtime.sendMessage({ kind: "cl-filled" });
     })().catch((e) => {
       const error = e?.message || String(e);
       // Say what went wrong on the page too, instead of failing silently.

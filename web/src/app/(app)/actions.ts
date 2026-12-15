@@ -10,7 +10,8 @@ import { appUrl } from "@/lib/app-url";
 import { crosslistItem, delistListing, markItemSold, pushItemToEbay } from "@/lib/crosslist";
 import { syncAllEbaySales } from "@/lib/sync";
 import { refreshPolicies, type EbaySettings } from "@/lib/marketplaces/ebay";
-import { CONDITIONS, MARKETPLACES } from "@/lib/marketplaces";
+import { CONDITIONS, MARKETPLACES, marketplaceInfo } from "@/lib/marketplaces";
+import { exampleLink, parseListingLink } from "@/lib/marketplaces/links";
 import { toCents } from "@/lib/money";
 
 const str = (form: FormData, key: string) => {
@@ -254,4 +255,34 @@ export async function setEbayAutoImportAction(form: FormData) {
     data: form.get("autoImport") === "on" ? { autoImport: true, autoImportSince: new Date() } : { autoImport: false },
   });
   revalidatePath("/connections");
+}
+
+export type LinkState = { error?: string; ok?: boolean };
+
+/** Save a listing link the user pasted, for when the extension couldn't spot the new listing itself. */
+export async function saveListingLinkAction(_prev: LinkState, form: FormData): Promise<LinkState> {
+  const user = await requireUser();
+  const listingId = String(form.get("listingId"));
+  const listing = await db.listing.findFirst({ where: { id: listingId, item: { userId: user.id } } });
+  if (!listing) return { error: "Listing not found" };
+
+  const raw = String(form.get("url") ?? "").trim();
+  if (!raw) return { error: "Paste the link first" };
+  if (/posh\.mk|bit\.ly|tinyurl/i.test(raw)) {
+    return { error: "That's a short share link. Open it, then copy the address from the browser's address bar." };
+  }
+  const parsed = parseListingLink(listing.marketplace, raw);
+  if (!parsed) return { error: `That doesn't look like a ${marketplaceInfo(listing.marketplace).name} listing link. It should look like ${exampleLink(listing.marketplace)}` };
+
+  await db.listing.update({
+    where: { id: listing.id },
+    data: { status: "LISTED", externalId: parsed.externalId, url: parsed.url, listedAt: listing.listedAt ?? new Date(), error: null },
+  });
+  // Close the posting task so the extension moves on instead of waiting for it.
+  await db.task.updateMany({
+    where: { listingId: listing.id, type: "POST", status: { in: ["PENDING", "CLAIMED"] } },
+    data: { status: "DONE", finishedAt: new Date(), error: null },
+  });
+  revalidatePath(`/inventory/${listing.itemId}`);
+  return { ok: true };
 }

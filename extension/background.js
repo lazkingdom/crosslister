@@ -8,7 +8,7 @@ const MARKETPLACES = {
     editUrl: (id) => `https://poshmark.com/edit-listing/${id}`,
     script: "content/poshmark.js",
     // e.g. https://poshmark.com/listing/Blue-Denim-Jacket-64f1c2ab9e1d3f0012345678
-    listingPattern: /^https:\/\/(www\.)?poshmark\.com\/listing\/[^/?#]*-([a-f0-9]{24})/i,
+    listingPattern: /^https:\/\/(www\.)?poshmark\.com\/listing\/(?:[^/?#]*-)?([a-f0-9]{24})/i,
   },
   MERCARI: {
     createUrl: "https://www.mercari.com/sell/",
@@ -89,10 +89,11 @@ async function log(message) {
   await chrome.storage.local.set({ logs: logs.slice(0, 30) });
 }
 
-async function finish(result) {
+async function finish(result, tabId) {
   const active = await getActive();
   if (!active) return;
   await clearActive();
+  if (tabId && result.success && active.type === "POST") showSaved(tabId).catch(() => {});
   try {
     await api(`/api/extension/tasks/${active.taskId}/complete`, result);
     await log(`${active.type} ${active.marketplace}: ${result.success ? "done" : "failed — " + result.error}`);
@@ -110,6 +111,19 @@ async function poll() {
 
   const active = await getActive();
   if (active) {
+    // The user may have pasted the link on the Crosslister item page instead.
+    try {
+      const { status } = await api(`/api/extension/tasks/${active.taskId}`);
+      if (status && status !== "CLAIMED") {
+        await clearActive();
+        await log(`${active.type} ${active.marketplace}: finished on the website`);
+        if (active.tabId) showSaved(active.tabId).catch(() => {});
+        setTimeout(poll, 3000);
+        return;
+      }
+    } catch {
+      // Older server or offline: keep waiting.
+    }
     // Give up on a task after 20 minutes (the server re-queues it).
     if (Date.now() - active.startedAt > 20 * 60 * 1000) {
       await finish({ success: false, error: "Timed out waiting for the listing to finish" });
@@ -151,6 +165,7 @@ async function run(task, cfg) {
     startedAt: Date.now(),
     task,
     injected: false,
+    createUrl: url,
   });
   await log(`${task.type} "${task.item.title}" on ${task.marketplace}`);
 }
@@ -180,6 +195,16 @@ async function toDataUrl(url) {
 }
 
 // ---- Tab lifecycle -----------------------------------------------------------------------
+const pathOf = (u) => {
+  try {
+    const x = new URL(u);
+    return x.host.replace(/^www\./, "") + x.pathname.replace(/\/$/, "");
+  } catch {
+    return u;
+  }
+};
+const onCreatePage = (active, url) => !!active.createUrl && pathOf(url).startsWith(pathOf(active.createUrl));
+
 chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => {
   const active = await getActive();
   if (!active || active.tabId !== tabId) return;
@@ -188,11 +213,23 @@ chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => {
   // A successful post usually lands on the new listing's page.
   if (active.type === "POST" && info.url) {
     const m = info.url.match(mp.listingPattern);
-    if (m) return finish({ success: true, externalId: m[2], url: info.url.split("?")[0] });
+    if (m) return finish({ success: true, externalId: m[2], url: info.url.split("?")[0] }, tabId);
   }
   // After confirming a delete, the site navigates away from the edit page.
   if (active.type === "DELIST" && active.confirming && info.url && !info.url.includes("/edit")) {
     return finish({ success: true });
+  }
+
+  // The form was filled and the site moved on to another page (e.g. the closet or a "shared" page):
+  // look for the new listing there instead of filling the form again.
+  const url = info.url || tab.url || "";
+  if (active.type === "POST" && active.filled && url && !onCreatePage(active, url)) {
+    if (info.status === "complete" || info.url) {
+      if (active.lookingAt === url) return;
+      await setActive({ ...active, lookingAt: url, injected: true });
+      return lookForListing(tabId, url);
+    }
+    return;
   }
 
   // A full page load (e.g. after logging in) starts the form filling again.
@@ -209,6 +246,69 @@ chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => {
     }
   }
 });
+
+/** Runs in the page: find a link to the item that was just listed. */
+function findListingLink(source, flags, title) {
+  const re = new RegExp(source, flags);
+  const words = String(title).toLowerCase().replace(/[^a-z0-9 ]+/g, "").split(/\s+/).filter((w) => w.length > 1).slice(0, 4);
+  const score = (href, text) => {
+    const h = href.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+    const t = (text || "").toLowerCase();
+    return words.filter((w) => h.includes(w) || t.includes(w)).length;
+  };
+  const candidates = [
+    { href: location.href, text: document.title },
+    { href: document.querySelector("link[rel='canonical']")?.href || "", text: document.title },
+    { href: document.querySelector("meta[property='og:url']")?.content || "", text: document.title },
+    ...[...document.querySelectorAll("a[href]")].map((a) => ({ href: a.href, text: a.textContent || a.title || "" })),
+  ];
+  let best = null;
+  for (const c of candidates) {
+    if (!c.href || !re.test(c.href)) continue;
+    const s = score(c.href, c.text);
+    if (!best || s > best.s) best = { href: c.href, s };
+  }
+  const need = Math.min(2, words.length);
+  return best && best.s >= need ? best.href : null;
+}
+
+async function lookForListing(tabId, url) {
+  const active = await getActive();
+  if (!active) return;
+  const mp = MARKETPLACES[active.marketplace];
+  // Pages draw their content a moment after loading, so look a few times.
+  for (let i = 0; i < 6; i++) {
+    await new Promise((r) => setTimeout(r, 1500));
+    const now = await getActive();
+    if (!now || now.taskId !== active.taskId || now.lookingAt !== url) return;
+    try {
+      const [{ result }] = await chrome.scripting.executeScript({
+        target: { tabId },
+        func: findListingLink,
+        args: [mp.listingPattern.source, mp.listingPattern.flags, active.task.item.title],
+      });
+      const m = result && result.match(mp.listingPattern);
+      if (m) return finish({ success: true, externalId: m[2], url: result.split(/[?#]/)[0] }, tabId);
+    } catch {
+      // The page is still loading, or it's one we can't reach; try again shortly.
+    }
+  }
+  // Couldn't spot it: ask for the link, with a box right on the page.
+  try {
+    await chrome.scripting.executeScript({ target: { tabId }, files: ["content/common.js"] });
+    await chrome.scripting.executeScript({ target: { tabId }, func: () => window.CL.linkBanner() });
+  } catch {
+    // ignore
+  }
+}
+
+async function showSaved(tabId) {
+  await chrome.scripting.executeScript({ target: { tabId }, files: ["content/common.js"] });
+  await chrome.scripting.executeScript({
+    target: { tabId },
+    func: () => window.CL.banner("Saved ✓ Crosslister now shows this item as listed here. You can close this tab."),
+  });
+}
 
 chrome.tabs.onRemoved.addListener(async (tabId) => {
   const active = await getActive();
@@ -230,13 +330,30 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         if (active) await setActive({ ...active, confirming: true, confirmingAt: Date.now() });
         break;
       case "cl-manual-link": {
-        // The user pasted the listing link from the banner.
-        if (!active) break;
-        const m = String(msg.url).match(MARKETPLACES[active.marketplace].listingPattern);
-        if (m) await finish({ success: true, externalId: m[2], url: String(msg.url).split("?")[0] });
-        else sendResponse({ error: "That doesn't look like a listing link" });
+        // The user pasted the listing link into the box on the page.
+        if (!active) {
+          sendResponse({ error: "Nothing is being posted right now. Paste the link on the item's page in Crosslister instead." });
+          return;
+        }
+        const raw = String(msg.url).trim();
+        const link = (raw.match(/https?:\/\/\S+/) || [raw])[0];
+        if (/posh\.mk|bit\.ly/i.test(link)) {
+          sendResponse({ error: "That's a short share link. Open it, then copy the address from the address bar." });
+          return;
+        }
+        const m = link.match(MARKETPLACES[active.marketplace].listingPattern);
+        if (!m) {
+          sendResponse({ error: "That doesn't look like a link to a listing. Open your listing and copy the address from the address bar." });
+          return;
+        }
+        await finish({ success: true, externalId: m[2], url: link.split(/[?#]/)[0] }, sender.tab?.id);
+        sendResponse({ ok: true });
         return;
       }
+      case "cl-filled":
+        // The form is filled; from now on a page change means the user is finishing up.
+        if (active && sender.tab?.id === active.tabId) await setActive({ ...active, filled: true });
+        break;
       case "cl-photo": {
         // One listing photo for the page that's filling in a form.
         try {
