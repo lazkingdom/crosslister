@@ -195,6 +195,11 @@ chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => {
     return finish({ success: true });
   }
 
+  // A full page load (e.g. after logging in) starts the form filling again.
+  if (info.status === "loading" && active.injected && !active.confirming) {
+    await setActive({ ...active, injected: false });
+    return;
+  }
   if (info.status === "complete" && !active.injected) {
     await setActive({ ...active, injected: true });
     try {
@@ -241,6 +246,16 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
         return;
       }
+      case "cl-retry":
+        // Run the form filling again on the same tab (e.g. after logging in).
+        if (active && sender.tab?.id === active.tabId) {
+          try {
+            await inject(active.tabId, active);
+          } catch (e) {
+            await log(`Retry failed: ${e.message}`);
+          }
+        }
+        break;
       case "cl-poll-now":
         await poll();
         break;

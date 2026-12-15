@@ -5,7 +5,9 @@
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-  const visible = (el) => el && el.offsetParent !== null && !el.disabled;
+  // Photo upload inputs are usually hidden behind a styled button, so they count as "visible".
+  const visible = (el) =>
+    el && !el.disabled && (el.offsetParent !== null || (el.tagName === "INPUT" && el.type === "file"));
 
   /** Find the first visible element matching any selector, or a field whose label matches `label`. */
   function find(selectors = [], label) {
@@ -127,12 +129,12 @@
   }
 
   /** On-page banner telling the user what's left to do, with action buttons. */
-  function banner(html, buttons = []) {
+  function banner(html, buttons = [], isError = false) {
     document.getElementById("cl-banner")?.remove();
     const box = document.createElement("div");
     box.id = "cl-banner";
     box.style.cssText =
-      "position:fixed;z-index:2147483647;right:16px;bottom:16px;max-width:380px;background:#064e3b;color:#fff;" +
+      `position:fixed;z-index:2147483647;right:16px;bottom:16px;max-width:380px;background:${isError ? "#991b1b" : "#064e3b"};color:#fff;` +
       "font:14px/1.45 system-ui,sans-serif;padding:14px 16px;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.3)";
     box.innerHTML = `<div style="font-weight:600;margin-bottom:6px">Crosslister</div><div>${html}</div>`;
     const row = document.createElement("div");
@@ -224,6 +226,7 @@
     if (msg.kind !== "cl-run" || !window.CL_ADAPTER) return;
     const fn = msg.type === "POST" ? window.CL_ADAPTER.post : window.CL_ADAPTER.delist;
     (async () => {
+      banner("Starting… filling in this listing.");
       if (msg.imageUrls) {
         banner(`Getting ${msg.imageUrls.length} photo(s) ready…`);
         msg.images = [];
@@ -231,6 +234,18 @@
         document.getElementById("cl-banner")?.remove();
       }
       return fn(msg);
-    })().catch((e) => report({ success: false, error: e?.message || String(e) }));
+    })().catch((e) => {
+      const error = e?.message || String(e);
+      // Say what went wrong on the page too, instead of failing silently.
+      banner(
+        `<b>Couldn't fill in this page:</b> ${esc(error)}<br><small>If you're not logged in, log in and use Try again. You can also fill it in yourself and paste the link.</small>`,
+        [
+          { label: "Try again", primary: true, onClick: () => { document.getElementById("cl-banner")?.remove(); chrome.runtime.sendMessage({ kind: "cl-retry" }); } },
+          { label: "I listed it: paste link", onClick: askForLink },
+          { label: "Skip", onClick: skip },
+        ],
+        true,
+      );
+    });
   });
 })();
