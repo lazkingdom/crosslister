@@ -27,7 +27,8 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
     db.marketplaceAccount.findUnique({ where: { userId_marketplace: { userId: user.id, marketplace: "EBAY" } } }),
     Promise.resolve(user.extensionLastSeen),
   ]);
-  const attrs = (item.attributes ?? {}) as Record<string, string>;
+  const attrs = (item.attributes ?? {}) as Record<string, unknown>;
+  const text = (k: string) => (attrs[k] === undefined || attrs[k] === null ? undefined : String(attrs[k]));
   const activeListing = new Set(item.listings.filter((l) => ["LISTED", "POSTING", "QUEUED"].includes(l.status)).map((l) => l.marketplace));
   const extensionOnline = extensionSeen && Date.now() - extensionSeen.getTime() < 10 * 60 * 1000;
 
@@ -147,10 +148,17 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
           cost: item.costCents !== null ? (item.costCents / 100).toFixed(2) : "",
           quantity: item.quantity,
           tags: item.tags.join(", "),
-          material: attrs.material,
-          style: attrs.style,
-          ebayCategoryId: attrs.ebayCategoryId,
-          originalPrice: attrs.originalPrice,
+          material: text("material"),
+          style: text("style"),
+          ebayCategoryId: text("ebayCategoryId"),
+          ebayCategoryName: text("ebayCategoryName"),
+          ebayAspects: (attrs.ebayAspects ?? {}) as Record<string, string>,
+          originalPrice: text("originalPrice"),
+          weightLb: text("weightLb"),
+          weightOz: text("weightOz"),
+          lengthIn: text("lengthIn"),
+          widthIn: text("widthIn"),
+          heightIn: text("heightIn"),
           images: item.images.map((i) => i.fileName),
           loadedAt,
         }}

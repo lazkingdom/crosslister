@@ -4,6 +4,7 @@ import { useActionState, useEffect, useRef, useState } from "react";
 import { saveItem, type SaveState } from "@/app/(app)/actions";
 import { CONDITIONS } from "@/lib/marketplaces";
 import { prepareImage } from "@/lib/image-client";
+import { EbayDetails } from "./EbayDetails";
 
 export type ItemFormValues = {
   id?: string;
@@ -22,7 +23,14 @@ export type ItemFormValues = {
   material?: string;
   style?: string;
   ebayCategoryId?: string;
+  ebayCategoryName?: string;
+  ebayAspects?: Record<string, string>;
   originalPrice?: string;
+  weightLb?: string;
+  weightOz?: string;
+  lengthIn?: string;
+  widthIn?: string;
+  heightIn?: string;
   images?: string[];
   /** Server time when the photos above were read. */
   loadedAt?: number;
@@ -301,10 +309,40 @@ export function ItemForm({ initial = {} }: { initial?: ItemFormValues }) {
           <Field label="Quantity" name="quantity" value={String(values.quantity ?? 1)} onChange={set("quantity")} inputMode="numeric" />
         </div>
         <Field label="Tags (comma separated)" name="tags" value={values.tags} onChange={set("tags")} />
-        <div className="grid grid-cols-2 gap-3">
-          {!values.id && <Field label="SKU (optional)" name="sku" value={values.sku} onChange={set("sku")} />}
-          <Field label="eBay category ID (optional)" name="ebayCategoryId" value={values.ebayCategoryId} onChange={set("ebayCategoryId")} placeholder="Auto-detected if empty" />
+        {!values.id && (
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="SKU (optional)" name="sku" value={values.sku} onChange={set("sku")} />
+          </div>
+        )}
+
+        <div className="space-y-2 border-t border-stone-100 pt-4">
+          <h3 className="font-medium">Package (for shipping)</h3>
+          <p className="text-xs text-stone-500">
+            Weight with packaging. eBay uses it for calculated shipping; Mercari and Poshmark shipping labels depend on it too.
+          </p>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+            <Field label="Weight (lb)" name="weightLb" value={values.weightLb} onChange={set("weightLb")} inputMode="decimal" placeholder="1" />
+            <Field label="+ oz" name="weightOz" value={values.weightOz} onChange={set("weightOz")} inputMode="decimal" placeholder="8" />
+            <Field label="Length (in)" name="lengthIn" value={values.lengthIn} onChange={set("lengthIn")} inputMode="decimal" />
+            <Field label="Width (in)" name="widthIn" value={values.widthIn} onChange={set("widthIn")} inputMode="decimal" />
+            <Field label="Height (in)" name="heightIn" value={values.heightIn} onChange={set("heightIn")} inputMode="decimal" />
+          </div>
         </div>
+
+        <EbayDetails
+          initialCategoryId={values.ebayCategoryId}
+          initialCategoryName={values.ebayCategoryName}
+          initialAspects={initial.ebayAspects ?? {}}
+          title={values.title ?? ""}
+          brand={values.brand ?? ""}
+          itemFields={{
+            Brand: values.brand ?? "",
+            Size: values.size ?? "",
+            Color: values.color ?? "",
+            Material: values.material ?? "",
+            Style: values.style ?? "",
+          }}
+        />
         {(message || state.error) && <p className="text-sm text-red-600">{message ?? state.error}</p>}
         <div className="flex justify-end">
           <button className="btn-primary" disabled={saving || uploading}>{saving ? "Saving…" : "Save item"}</button>

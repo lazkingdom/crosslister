@@ -36,10 +36,26 @@ export async function saveItem(_prev: SaveState, form: FormData): Promise<SaveSt
     return { error: "Invalid photo list." };
   }
 
-  const attributes: Record<string, string> = {};
-  for (const key of ["material", "style", "ebayCategoryId", "originalPrice"]) {
+  const attributes: Record<string, string | number | Record<string, string>> = {};
+  for (const key of ["material", "style", "ebayCategoryId", "ebayCategoryName", "originalPrice"]) {
     const v = str(form, key);
     if (v) attributes[key] = v;
+  }
+  // Package weight and size, for shipping.
+  for (const key of ["weightLb", "weightOz", "lengthIn", "widthIn", "heightIn"]) {
+    const n = Number(str(form, key));
+    if (Number.isFinite(n) && n > 0) attributes[key] = Math.round(n * 100) / 100;
+  }
+  // eBay item specifics chosen for the category: { "Department": "Men", ... }
+  try {
+    const raw = JSON.parse(String(form.get("ebayAspects") ?? "{}")) as Record<string, unknown>;
+    const aspects: Record<string, string> = {};
+    for (const [k, v] of Object.entries(raw).slice(0, 60)) {
+      if (typeof v === "string" && v.trim() && k.length <= 65) aspects[k] = v.trim().slice(0, 200);
+    }
+    if (Object.keys(aspects).length) attributes.ebayAspects = aspects;
+  } catch {
+    /* ignore a malformed field */
   }
 
   const data = {
