@@ -11,23 +11,48 @@ import sharp, { type Sharp } from "sharp";
 // Photo touch-ups: automatic enhancement (sharp) and white backgrounds (an ONNX cutout model).
 
 /**
- * Even out the light and colour: fix a colour cast, stretch the contrast a little,
- * brighten slightly, add a touch of saturation and sharpness. Kept gentle so clothes keep their true colour.
+ * Even out the light and colour: fix a colour cast, lift dull or dark photos, add a touch of
+ * saturation and sharpness. Highlights are never pushed to pure white, so white and silver
+ * parts of an item keep their detail.
  */
 export async function enhancePhoto(input: Buffer): Promise<Sharp> {
   const base = sharp(input).rotate();
-  const { channels } = await base.clone().stats();
-  const [r, g, b] = channels.map((c) => c.mean);
+  const { data } = await base.clone().resize(256, 256, { fit: "inside" }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const n = data.length / 3;
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  const hist = new Uint32Array(256);
+  for (let i = 0; i < n; i++) {
+    r += data[i * 3];
+    g += data[i * 3 + 1];
+    b += data[i * 3 + 2];
+    hist[Math.round(0.299 * data[i * 3] + 0.587 * data[i * 3 + 1] + 0.114 * data[i * 3 + 2])]++;
+  }
+  r /= n;
+  g /= n;
+  b /= n;
+  const pct = (p: number) => {
+    let sum = 0;
+    for (let v = 0; v < 256; v++) if ((sum += hist[v]) >= n * p) return v;
+    return 255;
+  };
+  const lo = pct(0.003);
+  const hi = pct(0.997);
   const grey = (r + g + b) / 3;
-  // Grey-world white balance, half strength and limited to ±12%.
-  const gain = (m: number) => Math.min(1.12, Math.max(0.88, 1 + ((grey / Math.max(m, 1)) - 1) * 0.5));
-  // Brighten dark photos more than bright ones.
-  const brightness = grey < 90 ? 1.12 : grey < 130 ? 1.06 : grey > 200 ? 1 : 1.03;
+  // Grey-world white balance, half strength and limited to ±10%.
+  const gain = (m: number) => Math.min(1.1, Math.max(0.9, 1 + (grey / Math.max(m, 1) - 1) * 0.5));
+  // Lift a dull black point a little, and stretch only photos whose brightest parts are too dim.
+  const black = Math.min(lo, 12);
+  const stretch = hi < 235 ? Math.min(1.2, 245 / Math.max(hi - black, 1)) : Math.min(1.04, 252 / Math.max(hi - black, 1));
+  const brightness = grey < 90 ? 1.1 : grey < 130 ? 1.05 : 1;
   return base
-    .linear([gain(r), gain(g), gain(b)], [0, 0, 0])
-    .normalise({ lower: 0.5, upper: 99.5 })
-    .modulate({ brightness, saturation: 1.08 })
-    .sharpen({ sigma: 0.7 });
+    .linear(
+      [gain(r) * stretch, gain(g) * stretch, gain(b) * stretch],
+      [-black * stretch, -black * stretch, -black * stretch],
+    )
+    .modulate({ brightness, saturation: 1.06 })
+    .sharpen({ sigma: 0.6 });
 }
 
 // ---- Background removal ------------------------------------------------------------------
@@ -92,7 +117,51 @@ async function subjectMask(img: Sharp, width: number, height: number): Promise<B
     waiting.set(id, { resolve, reject });
     getWorker().send({ id, modelPath: MODEL_PATH, rgb });
   });
-  return sharp(small, { raw: { width: SIZE, height: SIZE, channels: 1 } }).resize(width, height, { fit: "fill" }).extractChannel(0).raw().toBuffer();
+  const clean = await refineMask(small);
+  return sharp(clean, { raw: { width: SIZE, height: SIZE, channels: 1 } }).resize(width, height, { fit: "fill" }).extractChannel(0).raw().toBuffer();
+}
+
+/**
+ * Make the model's soft mask solid: everything inside the item's outline counts as item
+ * (light stripes, white labels and shiny spots are often missed otherwise), with soft edges.
+ */
+async function refineMask(soft: Buffer): Promise<Buffer> {
+  const n = SIZE * SIZE;
+  const inside = new Uint8Array(n);
+  for (let i = 0; i < n; i++) inside[i] = soft[i] > 110 ? 1 : 0;
+  // Background = what can be reached from the photo's edges without crossing the item.
+  const outside = new Uint8Array(n);
+  const queue = new Int32Array(n);
+  let head = 0;
+  let tail = 0;
+  const push = (i: number) => {
+    if (!inside[i] && !outside[i]) {
+      outside[i] = 1;
+      queue[tail++] = i;
+    }
+  };
+  for (let x = 0; x < SIZE; x++) {
+    push(x);
+    push((SIZE - 1) * SIZE + x);
+  }
+  for (let y = 0; y < SIZE; y++) {
+    push(y * SIZE);
+    push(y * SIZE + SIZE - 1);
+  }
+  while (head < tail) {
+    const i = queue[head++];
+    const x = i % SIZE;
+    if (x > 0) push(i - 1);
+    if (x < SIZE - 1) push(i + 1);
+    if (i >= SIZE) push(i - SIZE);
+    if (i < n - SIZE) push(i + SIZE);
+  }
+  const solid = Buffer.alloc(n);
+  for (let i = 0; i < n; i++) solid[i] = outside[i] ? Math.min(soft[i], 60) : 255;
+  // Soft, slightly tightened edge (no halo of the old background).
+  const edge = await sharp(solid, { raw: { width: SIZE, height: SIZE, channels: 1 } }).blur(1.2).extractChannel(0).raw().toBuffer();
+  for (let i = 0; i < n; i++) edge[i] = edge[i] < 40 ? 0 : Math.min(255, Math.round((edge[i] - 40) * 1.19));
+  return edge;
 }
 
 /**
@@ -125,18 +194,39 @@ export async function whiteBackground(img: Sharp): Promise<Sharp> {
     if (maxX < 0 || covered < width * height * 0.02) throw new Error("Couldn't find the item in this photo");
 
     const rgb = await flat.raw().toBuffer();
-    const out = Buffer.alloc(width * height * 3);
-    for (let i = 0; i < width * height; i++) {
-      const a = mask[i] / 255;
-      for (let c = 0; c < 3; c++) out[i * 3 + c] = Math.round(rgb[i * 3 + c] * a + 255 * (1 - a));
-    }
     const w = maxX - minX + 1;
     const h = maxY - minY + 1;
     const side = Math.round(Math.max(w, h) * 1.12);
-    const cut = await sharp(out, { raw: { width, height, channels: 3 } }).extract({ left: minX, top: minY, width: w, height: h }).png().toBuffer();
-    return sharp({ create: { width: side, height: side, channels: 3, background: "#ffffff" } }).composite([
-      { input: cut, left: Math.round((side - w) / 2), top: Math.round((side - h) / 2) },
-    ]);
+    const ox = Math.round((side - w) / 2);
+    const oy = Math.round((side - h) / 2);
+
+    // A soft shadow under the item keeps white and light parts from melting into the background.
+    const dy = Math.round(side * 0.008); // light from slightly above
+    const placed = Buffer.alloc(side * side);
+    for (let y = 0; y < h; y++) {
+      const ty = y + oy + dy;
+      if (ty >= side) break;
+      for (let x = 0; x < w; x++) placed[ty * side + x + ox] = mask[(y + minY) * width + x + minX];
+    }
+    const shadow = await sharp(placed, { raw: { width: side, height: side, channels: 1 } })
+      .blur(Math.max(2, side * 0.01))
+      .extractChannel(0)
+      .raw()
+      .toBuffer();
+
+    const out = Buffer.alloc(side * side * 3);
+    for (let y = 0; y < side; y++) {
+      for (let x = 0; x < side; x++) {
+        const i = y * side + x;
+        const backdrop = 255 - shadow[i] * 0.09; // at most ~9% darker, right at the item's edge
+        const sx = x - ox + minX;
+        const sy = y - oy + minY;
+        const inBox = sx >= minX && sx <= maxX && sy >= minY && sy <= maxY;
+        const a = inBox ? mask[sy * width + sx] / 255 : 0;
+        for (let c = 0; c < 3; c++) out[i * 3 + c] = Math.round((inBox ? rgb[(sy * width + sx) * 3 + c] : 0) * a + backdrop * (1 - a));
+      }
+    }
+    return sharp(out, { raw: { width: side, height: side, channels: 3 } });
   });
 }
 

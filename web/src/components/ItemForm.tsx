@@ -278,6 +278,11 @@ export function ItemForm({ initial = {} }: { initial?: ItemFormValues }) {
               <button type="button" className="text-emerald-700 hover:underline disabled:opacity-50" disabled={editing.length > 0} onClick={() => touchUp("background")}>
                 White background on all
               </button>
+              {images.some((n) => photoInfo[n]?.enhanced || photoInfo[n]?.bgRemoved) && (
+                <button type="button" className="text-stone-600 hover:underline disabled:opacity-50" disabled={editing.length > 0} onClick={() => touchUp("undo")}>
+                  ↺ Original on all
+                </button>
+              )}
             </span>
           )}
         </div>
@@ -297,9 +302,14 @@ export function ItemForm({ initial = {} }: { initial?: ItemFormValues }) {
                 <span className="absolute inset-0 flex items-center justify-center text-xs font-medium text-stone-800">✨ Touching up…</span>
               )}
               {(photoInfo[name]?.enhanced || photoInfo[name]?.bgRemoved) && !editing.includes(name) && (
-                <span className="absolute right-1 top-1 rounded bg-white/85 px-1 text-[10px] text-stone-700" title={photoInfo[name]?.bgRemoved ? "White background" : "Enhanced"}>
-                  {photoInfo[name]?.enhanced ? "✨" : ""}{photoInfo[name]?.bgRemoved ? "⬜" : ""}
-                </span>
+                <button
+                  type="button"
+                  onClick={() => touchUp("undo", name)}
+                  className="absolute right-1 top-1 rounded bg-white/90 px-1 text-[10px] text-stone-700 shadow-sm hover:bg-white"
+                  title="Touched up. Click to go back to the original photo."
+                >
+                  ↺ Original
+                </button>
               )}
               {values.id && lastServer.current.includes(name) && !editing.includes(name) && (
                 <div className="absolute inset-x-0 top-6 flex flex-col items-start gap-0.5 p-1 text-[10px] opacity-0 group-hover:opacity-100">
@@ -307,10 +317,7 @@ export function ItemForm({ initial = {} }: { initial?: ItemFormValues }) {
                     <button type="button" className="rounded bg-black/60 px-1.5 text-white" onClick={() => touchUp("enhance", name)}>✨ Enhance</button>
                   )}
                   {!photoInfo[name]?.bgRemoved && (
-                    <button type="button" className="rounded bg-black/60 px-1.5 text-white" onClick={() => touchUp("background", name)}>⬜ White background</button>
-                  )}
-                  {(photoInfo[name]?.enhanced || photoInfo[name]?.bgRemoved) && (
-                    <button type="button" className="rounded bg-black/60 px-1.5 text-white" onClick={() => touchUp("undo", name)}>↺ Original</button>
+                    <button type="button" className="rounded bg-black/60 px-1.5 text-white" onClick={() => touchUp("background", name)}>White background</button>
                   )}
                 </div>
               )}
