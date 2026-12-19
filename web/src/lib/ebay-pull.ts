@@ -2,7 +2,9 @@ import "server-only";
 import type { Item, ItemImage, Listing, MarketplaceAccount, Prisma } from "@prisma/client";
 import { db } from "./db";
 import { ebaySnapshot } from "./crosslist";
-import { copyPhoto, fieldsFromSpecifics } from "./ebay-import";
+import { downloadEbayPhoto, fieldsFromSpecifics } from "./ebay-import";
+import { readImage, saveImage } from "./storage";
+import sharp from "sharp";
 import {
   ebaySeenOf,
   getEbayListing,
@@ -102,24 +104,25 @@ export async function applyEbayChanges(listing: ListingWithItem, d: EbayListingD
   }
   if (attrsChanged) data.attributes = attrs as Prisma.InputJsonValue;
 
-  // Photos: copy eBay's set in order and replace the item's photos.
+  // Photos. eBay gives photos new addresses when it re-stores them, so compare what they look like:
+  // photos that match ones the item already has keep the item's own file (and its original/touch-ups).
   let seen = now;
   if (!same(now.pictures, before.pictures) && now.pictures.length) {
-    const files: string[] = [];
     try {
-      for (const url of now.pictures) files.push(await copyPhoto(url));
-    } catch {
-      files.length = 0;
-      seen = { ...now, pictures: before.pictures }; // try again next time
-    }
-    if (files.length) {
-      const old = item.images.map((i) => i.fileName);
-      await db.itemImage.deleteMany({ where: { itemId: item.id } });
-      await db.itemImage.createMany({ data: files.map((fileName, position) => ({ itemId: item.id, fileName, position })) });
-      for (const f of old) {
-        if (!(await db.itemImage.findFirst({ where: { fileName: f } }))) await db.storedImage.deleteMany({ where: { fileName: f } });
+      const result = await matchEbayPhotos(item.images, now.pictures);
+      if (result.changed) {
+        const old = item.images.map((i) => i.fileName);
+        await db.itemImage.deleteMany({ where: { itemId: item.id } });
+        await db.itemImage.createMany({ data: result.files.map((fileName, position) => ({ itemId: item.id, fileName, position })) });
+        for (const f of old) {
+          if (!result.files.includes(f) && !(await db.itemImage.findFirst({ where: { fileName: f } }))) {
+            await db.storedImage.deleteMany({ where: { fileName: f } });
+          }
+        }
+        changed.push("photos");
       }
-      changed.push("photos");
+    } catch {
+      seen = { ...now, pictures: before.pictures }; // try again next time
     }
   }
 
@@ -134,6 +137,50 @@ export async function applyEbayChanges(listing: ListingWithItem, d: EbayListingD
     },
   });
   return changed;
+}
+
+/** 64-bit "difference hash": nearly the same for the same photo after resizing or re-compressing. */
+async function photoHash(data: Buffer): Promise<Uint8Array> {
+  const px = await sharp(data).rotate().greyscale().resize(9, 8, { fit: "fill" }).raw().toBuffer();
+  const bits = new Uint8Array(64);
+  for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) bits[y * 8 + x] = px[y * 9 + x] > px[y * 9 + x + 1] ? 1 : 0;
+  return bits;
+}
+const distance = (a: Uint8Array, b: Uint8Array) => a.reduce((n, v, i) => n + (v === b[i] ? 0 : 1), 0);
+const SAME_PHOTO = 10; // bits out of 64
+
+/** Work out the item's photo list from eBay's, reusing the item's own files for photos it already has. */
+export async function matchEbayPhotos(current: ItemImage[], urls: string[]) {
+  const mine: { fileName: string; hashes: Uint8Array[] }[] = [];
+  for (const img of [...current].sort((a, b) => a.position - b.position)) {
+    try {
+      const hashes = [await photoHash((await readImage(img.fileName)).data)];
+      // A photo touched up after it went to eBay still matches eBay's (older) copy through its original.
+      const stored = await db.storedImage.findUnique({ where: { fileName: img.fileName }, select: { originalData: true } });
+      if (stored?.originalData) {
+        const h = await photoHash(Buffer.from(stored.originalData)).catch(() => null);
+        if (h) hashes.push(h);
+      }
+      mine.push({ fileName: img.fileName, hashes });
+    } catch {
+      /* unreadable photo: it just won't be matched */
+    }
+  }
+  const used = new Set<string>();
+  const files: string[] = [];
+  for (const url of urls) {
+    const data = await downloadEbayPhoto(url);
+    const hash = await photoHash(data);
+    const match = mine.find((m) => !used.has(m.fileName) && m.hashes.some((h) => distance(h, hash) <= SAME_PHOTO));
+    if (match) {
+      used.add(match.fileName);
+      files.push(match.fileName);
+    } else {
+      files.push(await saveImage(new File([new Uint8Array(data)], "ebay.jpg", { type: "image/jpeg" })));
+    }
+  }
+  const ordered = [...current].sort((a, b) => a.position - b.position).map((i) => i.fileName);
+  return { files, changed: files.join() !== ordered.join() };
 }
 
 const BASELINES_PER_RUN = 20;

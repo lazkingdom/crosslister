@@ -26,13 +26,17 @@ export function fieldsFromSpecifics(spec: Record<string, string>) {
   return { brand, size, color, material, style, ebayAspects };
 }
 
-/** Download a listing photo from eBay and store it like an uploaded photo. */
-export async function copyPhoto(url: string) {
+/** Download a listing photo from eBay, at the same size as phone uploads. */
+export async function downloadEbayPhoto(url: string) {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`photo ${res.status}`);
-  const original = Buffer.from(await res.arrayBuffer());
   // eBay serves full-size originals; store them at the same size as phone uploads.
-  const small = await shrinkPhoto(original);
+  return shrinkPhoto(Buffer.from(await res.arrayBuffer()));
+}
+
+/** Download a listing photo from eBay and store it like an uploaded photo. */
+export async function copyPhoto(url: string) {
+  const small = await downloadEbayPhoto(url);
   return saveImage(new File([new Uint8Array(small)], "ebay.jpg", { type: "image/jpeg" }));
 }
 
