@@ -94,24 +94,29 @@ export function ItemForm({ initial = {} }: { initial?: ItemFormValues }) {
       setMessage("Save the item first, then touch up its photos.");
       return;
     }
-    const names = file ? [file] : images;
+    // One photo per request, so "all" shows progress and no request runs too long.
+    const names = file ? [file] : [...images];
     setEditing((e) => [...e, ...names]);
-    setMessage(action === "background" ? "Removing background… (a few seconds per photo)" : null);
-    try {
-      const res = await fetch(`/api/items/${values.id}/photos/edit`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(file ? { file, action } : { all: true, action }),
-      });
-      const data = (await res.json()) as { photos?: PhotoInfo[]; error?: string };
-      applyInfo(data.photos);
-      setMessage(data.error ? `Couldn't touch up every photo: ${data.error}` : null);
-    } catch {
-      setMessage("Couldn't reach the server. Try again.");
-    } finally {
-      setEditing((e) => e.filter((n) => !names.includes(n)));
+    const errors: string[] = [];
+    for (const [k, name] of names.entries()) {
+      if (action === "background") setMessage(`Removing background${names.length > 1 ? ` (photo ${k + 1} of ${names.length})` : ""}… about 10–20 seconds per photo.`);
+      try {
+        const res = await fetch(`/api/items/${values.id}/photos/edit`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ file: name, action }),
+        });
+        const data = (await res.json()) as { photos?: PhotoInfo[]; error?: string };
+        applyInfo(data.photos);
+        if (data.error) errors.push(data.error);
+      } catch {
+        errors.push("Couldn't reach the server");
+      }
+      setEditing((e) => e.filter((n) => n !== name));
     }
+    setMessage(errors.length ? `Couldn't touch up every photo: ${[...new Set(errors)].join("; ")}` : null);
   }
+
 
   // Show photos taken on the phone while this page is open.
   useEffect(() => {

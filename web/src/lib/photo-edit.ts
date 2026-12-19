@@ -8,7 +8,7 @@ import { Readable } from "stream";
 import { pipeline } from "stream/promises";
 import sharp, { type Sharp } from "sharp";
 
-// Photo touch-ups: automatic enhancement (sharp) and white backgrounds (an ONNX cutout model).
+// Photo touch-ups: automatic enhancement (sharp) and white backgrounds (the BiRefNet cutout model).
 
 /**
  * Even out the light and colour: fix a colour cast, lift dull or dark photos, add a touch of
@@ -58,8 +58,8 @@ export async function enhancePhoto(input: Buffer): Promise<Sharp> {
 // ---- Background removal ------------------------------------------------------------------
 
 const MODEL_URL =
-  process.env.BG_MODEL_URL || "https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-general-use.onnx";
-const MODEL_PATH = process.env.BG_MODEL_PATH || path.join(os.tmpdir(), "crosslister-models", "isnet-general-use.onnx");
+  process.env.BG_MODEL_URL || "https://github.com/danielgatis/rembg/releases/download/v0.0.0/BiRefNet-general-bb_swin_v1_tiny-epoch_232.onnx";
+const MODEL_PATH = process.env.BG_MODEL_PATH || path.join(os.tmpdir(), "crosslister-models", "birefnet-general-tiny.onnx");
 const SIZE = 1024;
 
 async function ensureModel() {
