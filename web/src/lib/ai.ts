@@ -7,11 +7,26 @@ import { readImage } from "./storage";
 // Created on first use so a missing key gives a clear message instead of crashing the route.
 let client: Anthropic | null = null;
 export class AINotConfiguredError extends Error {}
-function getClient() {
-  if (!process.env.ANTHROPIC_API_KEY) {
-    throw new AINotConfiguredError("The AI writer isn't set up yet: add ANTHROPIC_API_KEY in Railway → Variables.");
+/** The API key, forgiving common slips: extra spaces or quotes, or a slightly different name. */
+export function findAnthropicKey(): { key: string | null; name: string | null } {
+  const wanted = ["ANTHROPIC_API_KEY", "ANTHROPIC_KEY", "CLAUDE_API_KEY", "CLAUDE_KEY"];
+  for (const [name, value] of Object.entries(process.env)) {
+    const clean = name.trim().toUpperCase().replace(/[\s-]+/g, "_");
+    if (!wanted.includes(clean) || !value) continue;
+    const key = value.trim().replace(/^["']|["']$/g, "").trim();
+    if (key) return { key, name };
   }
-  return (client ??= new Anthropic());
+  return { key: null, name: null };
+}
+
+function getClient() {
+  const { key } = findAnthropicKey();
+  if (!key) {
+    throw new AINotConfiguredError(
+      "The AI writer can't find its key. In Railway, open the crosslister service (not Postgres) → Variables, add ANTHROPIC_API_KEY with your key, and let it redeploy.",
+    );
+  }
+  return (client ??= new Anthropic({ apiKey: key }));
 }
 
 export const ListingDraftSchema = z.object({

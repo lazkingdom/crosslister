@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
+import { findAnthropicKey } from "@/lib/ai";
 
 // Open /api/health in the browser to see which version is running and whether photos are stored.
 export async function GET() {
@@ -22,6 +23,12 @@ export async function GET() {
     report.ebaySaleCheck = last ? { lastRun: last.lastSyncedAt?.toISOString() ?? "not yet", ok: !last.lastSyncError } : "no eBay account connected";
   } catch {
     /* ignore */
+  }
+  // Only says whether the AI key is there (never the key itself), and names of look-alike variables.
+  const ai = findAnthropicKey();
+  report.aiKey = ai.key ? `set (as ${ai.name}, starts ${ai.key.slice(0, 7)}…)` : "missing";
+  if (!ai.key) {
+    report.aiLookalikeVariables = Object.keys(process.env).filter((n) => /anthropic|claude|api.?key/i.test(n));
   }
   const user = await getCurrentUser().catch(() => null);
   if (user) {
