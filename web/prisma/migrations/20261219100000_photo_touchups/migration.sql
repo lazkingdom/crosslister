@@ -1,0 +1,11 @@
+ALTER TABLE "StoredImage" ADD COLUMN "originalData" BYTEA,
+ADD COLUMN "version" INTEGER NOT NULL DEFAULT 0,
+ADD COLUMN "enhanced" BOOLEAN NOT NULL DEFAULT false,
+ADD COLUMN "bgRemoved" BOOLEAN NOT NULL DEFAULT false,
+ADD COLUMN "autoEligible" BOOLEAN NOT NULL DEFAULT false,
+ADD COLUMN "autoPending" BOOLEAN NOT NULL DEFAULT false,
+ADD COLUMN "userUndone" BOOLEAN NOT NULL DEFAULT false,
+ADD COLUMN "editError" TEXT;
+ALTER TABLE "User" ADD COLUMN "autoEnhancePhotos" BOOLEAN NOT NULL DEFAULT true,
+ADD COLUMN "autoWhiteBackground" TEXT NOT NULL DEFAULT 'COVER';
+CREATE INDEX "StoredImage_autoPending_idx" ON "StoredImage"("autoPending");

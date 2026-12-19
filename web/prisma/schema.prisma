@@ -61,6 +61,10 @@ model User {
   name               String?
   passwordHash       String
   extensionTokenHash String?              @unique
+  /// Touch up new photos automatically (light, colour, sharpness).
+  autoEnhancePhotos  Boolean              @default(true)
+  /// Put photos on a white background automatically: OFF, COVER (cover photo only) or ALL.
+  autoWhiteBackground String              @default("COVER")
   extensionLastSeen  DateTime?
   createdAt          DateTime             @default(now())
   sessions           Session[]
@@ -243,4 +247,19 @@ model StoredImage {
   createdAt DateTime @default(now())
   /// Set once the photo has been checked for (and shrunk from) a too-large size.
   sizeChecked Boolean @default(false)
+  /// The photo as uploaded, kept when it has been touched up (for Undo).
+  originalData Bytes?
+  /// Goes up with every touch-up, so browsers fetch the new version.
+  version     Int      @default(0)
+  enhanced    Boolean  @default(false)
+  bgRemoved   Boolean  @default(false)
+  /// Uploaded from the user's camera or computer, so automatic touch-ups may apply.
+  autoEligible Boolean @default(false)
+  /// Waiting for the automatic touch-ups.
+  autoPending Boolean  @default(false)
+  /// The user undid the touch-ups; don't redo them automatically.
+  userUndone  Boolean  @default(false)
+  editError   String?
+
+  @@index([autoPending])
 }

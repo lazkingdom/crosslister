@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { saveImage } from "@/lib/storage";
+import { kickPhotoJob, photoInfo, queueCoverTouchUp } from "@/lib/photo-jobs";
 
 const MAX_PHOTOS = 24;
 
@@ -17,7 +18,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   if (!(await ownedItem(req, id))) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const now = Date.now();
   const images = await db.itemImage.findMany({ where: { itemId: id }, orderBy: { position: "asc" } });
-  return NextResponse.json({ files: images.map((i) => i.fileName), now }, { headers: { "Cache-Control": "no-store" } });
+  const files = images.map((i) => i.fileName);
+  return NextResponse.json({ files, now, photos: await photoInfo(files) }, { headers: { "Cache-Control": "no-store" } });
 }
 
 /** Add photos to the end of an item's photo list. */
@@ -38,11 +40,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     let position = (last?.position ?? -1) + 1;
     const saved: string[] = [];
     for (const file of files.slice(0, MAX_PHOTOS - count)) {
-      const fileName = await saveImage(file);
+      const fileName = await saveImage(file, { auto: true });
       await db.itemImage.create({ data: { itemId: id, fileName, position: position++ } });
       saved.push(fileName);
     }
     await db.item.update({ where: { id }, data: { updatedAt: new Date() } });
+    kickPhotoJob();
     return NextResponse.json({ files: saved });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Upload failed" }, { status: 400 });
@@ -65,6 +68,7 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
     await db.storedImage.deleteMany({ where: { fileName: file } });
   }
   await db.item.update({ where: { id }, data: { updatedAt: new Date() } });
+  await queueCoverTouchUp(id);
   return NextResponse.json({ files: rest.map((r) => r.fileName) });
 }
 
@@ -79,5 +83,6 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const ordered = [chosen, ...images.filter((i) => i.id !== chosen.id)];
   await db.$transaction(ordered.map((img, i) => db.itemImage.update({ where: { id: img.id }, data: { position: i } })));
   await db.item.update({ where: { id }, data: { updatedAt: new Date() } });
+  await queueCoverTouchUp(id);
   return NextResponse.json({ files: ordered.map((i) => i.fileName) });
 }

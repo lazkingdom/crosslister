@@ -10,6 +10,7 @@ import { appUrl } from "@/lib/app-url";
 import { crosslistItem, delistListing, markItemSold, pushItemToEbay } from "@/lib/crosslist";
 import { syncAllEbaySales } from "@/lib/sync";
 import { pullEbayEdits } from "@/lib/ebay-pull";
+import { kickPhotoJob, queueCoverTouchUp } from "@/lib/photo-jobs";
 import { refreshPolicies, type EbaySettings } from "@/lib/marketplaces/ebay";
 import { CONDITIONS, MARKETPLACES, marketplaceInfo } from "@/lib/marketplaces";
 import { exampleLink, parseListingLink } from "@/lib/marketplaces/links";
@@ -101,6 +102,9 @@ export async function saveItem(_prev: SaveState, form: FormData): Promise<SaveSt
       data: finalNames.map((fileName, position) => ({ itemId: itemId!, fileName, position })),
     });
   }
+  // Automatic touch-ups for new photos (and a white background for a new cover).
+  kickPhotoJob();
+  await queueCoverTouchUp(itemId!);
   // Edits go straight to a live eBay listing.
   const pushed = id ? await pushItemToEbay(user.id, itemId!) : null;
   revalidatePath("/inventory");

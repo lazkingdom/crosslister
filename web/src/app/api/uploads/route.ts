@@ -11,7 +11,7 @@ export async function POST(req: Request) {
   try {
     const saved = [];
     for (const file of files.slice(0, 24)) {
-      const fileName = await saveImage(file);
+      const fileName = await saveImage(file, { auto: true });
       saved.push({ fileName, url: imageUrl(fileName) });
     }
     return NextResponse.json({ files: saved });

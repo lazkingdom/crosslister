@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { autoImportEbay, requeueStaleTasks, syncAllEbaySales } from "@/lib/sync";
 import { shrinkLargeStoredPhotos } from "@/lib/storage";
 import { pullEbayEdits } from "@/lib/ebay-pull";
+import { processPendingPhotos } from "@/lib/photo-jobs";
 
 /**
  * Runs automatically every 10 minutes from inside the app (see src/instrumentation.ts);
@@ -19,7 +20,8 @@ async function handle(req: Request) {
   const ebayEdits = await pullEbayEdits();
   const requeuedTasks = await requeueStaleTasks();
   const shrunkPhotos = await shrinkLargeStoredPhotos();
-  return NextResponse.json({ ebay, ebayImport, ebayEdits, requeuedTasks, shrunkPhotos });
+  const touchedUpPhotos = await processPendingPhotos();
+  return NextResponse.json({ ebay, ebayImport, ebayEdits, requeuedTasks, shrunkPhotos, touchedUpPhotos });
 }
 
 export const GET = handle;

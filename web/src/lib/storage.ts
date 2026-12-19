@@ -25,7 +25,8 @@ export const MEDIA_TYPES: Record<string, "image/jpeg" | "image/png" | "image/web
 const SAFE_NAME = /^[a-zA-Z0-9_-]+\.(jpg|png|webp|gif)$/;
 const MAX_BYTES = 12 * 1024 * 1024;
 
-export async function saveImage(file: File): Promise<string> {
+/** Store a photo. `auto`: it came from the user's camera/computer, so the automatic touch-ups apply. */
+export async function saveImage(file: File, opts: { auto?: boolean } = {}): Promise<string> {
   const ext = ALLOWED_IMAGE_TYPES[file.type];
   if (!ext) {
     throw new Error(
@@ -37,7 +38,7 @@ export async function saveImage(file: File): Promise<string> {
   if (file.size > MAX_BYTES) throw new Error("Image is larger than 12 MB");
   const fileName = `${randomBytes(16).toString("hex")}.${ext}`;
   await db.storedImage.create({
-    data: { fileName, mediaType: file.type, data: Buffer.from(await file.arrayBuffer()) },
+    data: { fileName, mediaType: file.type, data: Buffer.from(await file.arrayBuffer()), autoPending: !!opts.auto && ext !== "gif", autoEligible: !!opts.auto && ext !== "gif" },
   });
   return fileName;
 }
@@ -45,9 +46,9 @@ export async function saveImage(file: File): Promise<string> {
 export async function readImage(fileName: string) {
   if (!SAFE_NAME.test(fileName)) throw new Error("Invalid file name");
   const stored = await db.storedImage.findUnique({ where: { fileName } });
-  if (stored) return { data: Buffer.from(stored.data), mediaType: MEDIA_TYPES[fileName.split(".").pop()!] };
+  if (stored) return { data: Buffer.from(stored.data), mediaType: MEDIA_TYPES[fileName.split(".").pop()!], version: stored.version };
   const data = await readFile(path.join(LEGACY_UPLOAD_DIR, fileName));
-  return { data, mediaType: MEDIA_TYPES[fileName.split(".").pop()!] };
+  return { data, mediaType: MEDIA_TYPES[fileName.split(".").pop()!], version: 0 };
 }
 
 /** Public URL for an image; marketplaces fetch photos from here. */

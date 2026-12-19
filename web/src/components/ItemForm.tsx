@@ -6,6 +6,8 @@ import { CONDITIONS } from "@/lib/marketplaces";
 import { prepareImage } from "@/lib/image-client";
 import { EbayDetails } from "./EbayDetails";
 
+type PhotoInfo = { file: string; version: number; enhanced: boolean; bgRemoved: boolean; pending: boolean; error: string | null };
+
 export type ItemFormValues = {
   id?: string;
   sku?: string;
@@ -69,6 +71,47 @@ export function ItemForm({ initial = {} }: { initial?: ItemFormValues }) {
   const removed = useRef(new Set<string>());
   // What the server had at the last check, so photos deleted on the phone disappear here too.
   const lastServer = useRef<string[]>(initial.images ?? []);
+  // Touch-up state per photo (version busts the browser cache after an edit).
+  const [photoInfo, setPhotoInfo] = useState<Record<string, PhotoInfo>>({});
+  const [editing, setEditing] = useState<string[]>([]);
+  const [photoSettings, setPhotoSettings] = useState<{ autoEnhance: boolean; whiteBackground: string } | null>(null);
+  const applyInfo = (list?: PhotoInfo[]) => list && setPhotoInfo(Object.fromEntries(list.map((p) => [p.file, p])));
+
+  useEffect(() => {
+    fetch("/api/photo-settings")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((s) => s && setPhotoSettings(s))
+      .catch(() => {});
+  }, []);
+
+  async function savePhotoSettings(change: Partial<{ autoEnhance: boolean; whiteBackground: string }>) {
+    setPhotoSettings((s) => (s ? { ...s, ...change } : s));
+    await fetch("/api/photo-settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(change) }).catch(() => {});
+  }
+
+  async function touchUp(action: "enhance" | "background" | "undo", file?: string) {
+    if (!values.id) {
+      setMessage("Save the item first, then touch up its photos.");
+      return;
+    }
+    const names = file ? [file] : images;
+    setEditing((e) => [...e, ...names]);
+    setMessage(action === "background" ? "Removing background… (a few seconds per photo)" : null);
+    try {
+      const res = await fetch(`/api/items/${values.id}/photos/edit`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(file ? { file, action } : { all: true, action }),
+      });
+      const data = (await res.json()) as { photos?: PhotoInfo[]; error?: string };
+      applyInfo(data.photos);
+      setMessage(data.error ? `Couldn't touch up every photo: ${data.error}` : null);
+    } catch {
+      setMessage("Couldn't reach the server. Try again.");
+    } finally {
+      setEditing((e) => e.filter((n) => !names.includes(n)));
+    }
+  }
 
   // Show photos taken on the phone while this page is open.
   useEffect(() => {
@@ -79,7 +122,8 @@ export function ItemForm({ initial = {} }: { initial?: ItemFormValues }) {
       try {
         const res = await fetch(`/api/items/${id}/photos`, { cache: "no-store" });
         if (!res.ok) return;
-        const { files, now } = (await res.json()) as { files: string[]; now: number };
+        const { files, now, photos } = (await res.json()) as { files: string[]; now: number; photos?: PhotoInfo[] };
+        applyInfo(photos);
         const gone = lastServer.current.filter((f) => !files.includes(f));
         // Order changed elsewhere (e.g. a new cover picked on the phone): follow it.
         const reordered = files.join() !== lastServer.current.filter((f) => files.includes(f)).concat(files.filter((f) => !lastServer.current.includes(f))).join();
@@ -99,6 +143,10 @@ export function ItemForm({ initial = {} }: { initial?: ItemFormValues }) {
         /* offline; try again next tick */
       }
     }, 4000);
+    fetch(`/api/items/${id}/photos`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => d && applyInfo(d.photos))
+      .catch(() => {});
     return () => clearInterval(timer);
   }, [values.id]);
 
@@ -200,6 +248,39 @@ export function ItemForm({ initial = {} }: { initial?: ItemFormValues }) {
           <h2 className="font-semibold">Photos</h2>
           <span className="text-xs text-stone-500">{images.length}/24 · first photo is the cover</span>
         </div>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg bg-stone-50 p-2 text-xs text-stone-600">
+          <span className="font-medium text-stone-700">✨ Automatic touch-ups</span>
+          {photoSettings && (
+            <>
+              <label className="flex items-center gap-1">
+                <input type="checkbox" checked={photoSettings.autoEnhance} onChange={(e) => savePhotoSettings({ autoEnhance: e.target.checked })} />
+                Enhance new photos
+              </label>
+              <label className="flex items-center gap-1">
+                White background:
+                <select
+                  className="rounded border border-stone-300 bg-surface px-1 py-0.5"
+                  value={photoSettings.whiteBackground}
+                  onChange={(e) => savePhotoSettings({ whiteBackground: e.target.value })}
+                >
+                  <option value="OFF">Off</option>
+                  <option value="COVER">Cover photo</option>
+                  <option value="ALL">All photos</option>
+                </select>
+              </label>
+            </>
+          )}
+          {values.id && images.length > 0 && (
+            <span className="ml-auto flex gap-2">
+              <button type="button" className="text-emerald-700 hover:underline disabled:opacity-50" disabled={editing.length > 0} onClick={() => touchUp("enhance")}>
+                Enhance all
+              </button>
+              <button type="button" className="text-emerald-700 hover:underline disabled:opacity-50" disabled={editing.length > 0} onClick={() => touchUp("background")}>
+                White background on all
+              </button>
+            </span>
+          )}
+        </div>
         <div
           className="grid grid-cols-3 gap-2"
           onDragOver={(e) => e.preventDefault()}
@@ -211,7 +292,28 @@ export function ItemForm({ initial = {} }: { initial?: ItemFormValues }) {
           {images.map((name, i) => (
             <div key={name} className="group relative aspect-square overflow-hidden rounded-lg border border-stone-200 bg-stone-100">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={`/api/uploads/${name}`} alt="" className="h-full w-full object-cover" />
+              <img src={`/api/uploads/${name}?v=${photoInfo[name]?.version ?? 0}`} alt="" className={`h-full w-full object-cover ${editing.includes(name) ? "opacity-40" : ""}`} />
+              {(editing.includes(name) || photoInfo[name]?.pending) && (
+                <span className="absolute inset-0 flex items-center justify-center text-xs font-medium text-stone-800">✨ Touching up…</span>
+              )}
+              {(photoInfo[name]?.enhanced || photoInfo[name]?.bgRemoved) && !editing.includes(name) && (
+                <span className="absolute right-1 top-1 rounded bg-white/85 px-1 text-[10px] text-stone-700" title={photoInfo[name]?.bgRemoved ? "White background" : "Enhanced"}>
+                  {photoInfo[name]?.enhanced ? "✨" : ""}{photoInfo[name]?.bgRemoved ? "⬜" : ""}
+                </span>
+              )}
+              {values.id && lastServer.current.includes(name) && !editing.includes(name) && (
+                <div className="absolute inset-x-0 top-6 flex flex-col items-start gap-0.5 p-1 text-[10px] opacity-0 group-hover:opacity-100">
+                  {!photoInfo[name]?.enhanced && (
+                    <button type="button" className="rounded bg-black/60 px-1.5 text-white" onClick={() => touchUp("enhance", name)}>✨ Enhance</button>
+                  )}
+                  {!photoInfo[name]?.bgRemoved && (
+                    <button type="button" className="rounded bg-black/60 px-1.5 text-white" onClick={() => touchUp("background", name)}>⬜ White background</button>
+                  )}
+                  {(photoInfo[name]?.enhanced || photoInfo[name]?.bgRemoved) && (
+                    <button type="button" className="rounded bg-black/60 px-1.5 text-white" onClick={() => touchUp("undo", name)}>↺ Original</button>
+                  )}
+                </div>
+              )}
               {i === 0 ? (
                 <span className="absolute left-1 top-1 rounded bg-emerald-700 px-1.5 text-[10px] font-medium text-white">★ Cover</span>
               ) : (
