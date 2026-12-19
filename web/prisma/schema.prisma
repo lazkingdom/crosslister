@@ -172,6 +172,8 @@ model MarketplaceAccount {
   autoImportSince DateTime?
   lastImportAt    DateTime?
   lastImportCount Int?
+  /// Changes made on eBay are copied into Crosslister up to this time.
+  lastEditSyncAt  DateTime?
   createdAt    DateTime    @default(now())
   updatedAt    DateTime    @updatedAt
 

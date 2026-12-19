@@ -129,6 +129,9 @@ export type EbayListingDetail = {
   lengthIn?: number;
   widthIn?: number;
   heightIn?: number;
+  /** "Active" while it's for sale; "Completed" or "Ended" afterwards. */
+  listingStatus?: string;
+  quantitySold: number;
 };
 
 /** Full details of one listing: photos, description, item specifics, package. */
@@ -170,7 +173,19 @@ export async function getEbayListing(account: MarketplaceAccount, itemId: string
     lengthIn: num(pkg.PackageLength),
     widthIn: num(pkg.PackageWidth),
     heightIn: num(pkg.PackageDepth),
+    listingStatus: it.SellingStatus?.ListingStatus ? String(it.SellingStatus.ListingStatus) : undefined,
+    quantitySold: sold,
   };
+}
+
+/** Item numbers of the seller's listings changed on eBay between two times (at most 48 hours apart). */
+export async function listChangedEbayListings(account: MarketplaceAccount, from: Date, to: Date): Promise<string[]> {
+  const doc = await trading<{ ItemArray?: { Item?: Xml[] } }>(
+    account,
+    "GetSellerEvents",
+    `<ModTimeFrom>${from.toISOString()}</ModTimeFrom><ModTimeTo>${to.toISOString()}</ModTimeTo><DetailLevel>ReturnAll</DetailLevel>`,
+  );
+  return [...new Set((doc.ItemArray?.Item ?? []).map((it) => String(it.ItemID)).filter(Boolean))];
 }
 
 /** End a listing that was created on eBay's own site (the item sold somewhere else). */
@@ -237,4 +252,33 @@ export async function reviseEbayListing(account: MarketplaceAccount, itemId: str
   }
   if (parts.length === 1) return;
   await trading(account, "ReviseItem", `<Item>${parts.join("")}</Item>`);
+}
+
+/** What an eBay listing looked like when Crosslister last read it; used to spot edits made on eBay. */
+export type EbaySeen = {
+  title: string;
+  description: string;
+  conditionNote: string;
+  priceCents: number;
+  quantity: number;
+  sold: number;
+  condition: string;
+  categoryId: string;
+  pictures: string[];
+  specifics: Record<string, string>;
+};
+
+export function ebaySeenOf(d: EbayListingDetail): EbaySeen {
+  return {
+    title: d.title,
+    description: d.description,
+    conditionNote: d.conditionNote ?? "",
+    priceCents: Math.round(d.price * 100),
+    quantity: d.quantity,
+    sold: d.quantitySold,
+    condition: d.condition,
+    categoryId: d.categoryId ?? "",
+    pictures: d.pictures,
+    specifics: d.specifics,
+  };
 }

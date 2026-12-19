@@ -3,11 +3,31 @@ import { randomBytes } from "crypto";
 import type { MarketplaceAccount } from "@prisma/client";
 import { db } from "./db";
 import { saveImage, shrinkPhoto } from "./storage";
-import { getEbayListing } from "./marketplaces/ebay-trading";
+import { ebaySeenOf, getEbayListing } from "./marketplaces/ebay-trading";
 import { ebaySnapshot } from "./crosslist";
 
+/**
+ * Brand, size, color, material and style live in the item's own fields (so editing them
+ * updates eBay too); the other item specifics are kept as eBay details.
+ */
+export function fieldsFromSpecifics(spec: Record<string, string>) {
+  const pick = (...names: string[]) => names.map((n) => spec[n]).find(Boolean) ?? null;
+  const brand = pick("Brand");
+  const size = pick("Size", "US Shoe Size", "Size (Men's)", "Size (Women's)");
+  const color = pick("Color", "Colour");
+  const material = pick("Material", "Outer Shell Material", "Fabric Type");
+  const style = pick("Style");
+  const ebayAspects = { ...spec };
+  for (const [k, v] of [["Brand", brand], ["Size", size], ["Color", color]] as const) {
+    if (v && ebayAspects[k] === v) delete ebayAspects[k];
+  }
+  if (ebayAspects.Material && ebayAspects.Material === material) delete ebayAspects.Material;
+  if (ebayAspects.Style && ebayAspects.Style === style) delete ebayAspects.Style;
+  return { brand, size, color, material, style, ebayAspects };
+}
+
 /** Download a listing photo from eBay and store it like an uploaded photo. */
-async function copyPhoto(url: string) {
+export async function copyPhoto(url: string) {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`photo ${res.status}`);
   const original = Buffer.from(await res.arrayBuffer());
@@ -41,25 +61,10 @@ export async function importEbayListing(userId: string, account: MarketplaceAcco
 
   const skuTaken = d.sku && (await db.item.findFirst({ where: { userId, sku: d.sku } }));
   const sku = d.sku && !skuTaken ? d.sku.slice(0, 50) : `CL-${randomBytes(4).toString("hex").toUpperCase()}`;
-  const spec = d.specifics;
-  const pick = (...names: string[]) => names.map((n) => spec[n]).find(Boolean) ?? null;
-
-  // Brand, size, color, material and style live in the item's own fields (so editing them
-  // updates eBay too); the other item specifics are kept as eBay details.
-  const brand = pick("Brand");
-  const size = pick("Size", "US Shoe Size", "Size (Men's)", "Size (Women's)");
-  const color = pick("Color", "Colour");
-  const ebayAspects = { ...spec };
-  for (const [k, v] of [["Brand", brand], ["Size", size], ["Color", color]] as const) {
-    if (v && ebayAspects[k] === v) delete ebayAspects[k];
-  }
-  if (ebayAspects.Material && ebayAspects.Material === pick("Material")) delete ebayAspects.Material;
-  if (ebayAspects.Style && ebayAspects.Style === pick("Style")) delete ebayAspects.Style;
+  const { brand, size, color, material, style, ebayAspects } = fieldsFromSpecifics(d.specifics);
   const attributes: Record<string, string | number | Record<string, string>> = { ebayAspects };
   if (d.categoryId) attributes.ebayCategoryId = d.categoryId;
   if (d.categoryName) attributes.ebayCategoryName = d.categoryName;
-  const material = pick("Material", "Outer Shell Material", "Fabric Type");
-  const style = pick("Style");
   if (material) attributes.material = material;
   if (style) attributes.style = style;
   for (const k of ["weightLb", "weightOz", "lengthIn", "widthIn", "heightIn"] as const) {
@@ -101,7 +106,7 @@ export async function importEbayListing(userId: string, account: MarketplaceAcco
   const listing = full.listings[0];
   await db.listing.update({
     where: { id: listing.id },
-    data: { meta: { imported: true, pushed: ebaySnapshot(full) } },
+    data: { meta: { imported: true, pushed: ebaySnapshot(full), ebaySeen: ebaySeenOf(d) } },
   });
   return { itemId: item.id, title: item.title, skipped: false, photoErrors };
 }

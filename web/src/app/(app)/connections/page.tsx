@@ -90,8 +90,19 @@ export default async function ConnectionsPage({ searchParams }: { searchParams: 
               {ebay.lastSyncError && <div className="mt-1 text-red-600">Last check failed: {ebay.lastSyncError}</div>}
             </div>
             <form action={checkEbaySalesAction} className="ml-auto">
-              <button className="btn-secondary">Check for sales now</button>
+              <button className="btn-secondary">Check eBay now</button>
             </form>
+          </div>
+        )}
+        {ebay && (
+          <div className="mt-4 border-t border-stone-100 pt-4 text-sm">
+            <div className="font-medium">Edits made on eBay</div>
+            <div className="text-stone-500">
+              When you change a listing on eBay (title, price, description, photos, item specifics, quantity), Crosslister copies the change to the item within about 10 minutes. Changes you make in Crosslister are sent to eBay right away.
+              {ebay.lastEditSyncAt && (
+                <> Last check: {ebay.lastEditSyncAt.toLocaleString("en-US", { timeZone: "America/New_York", dateStyle: "medium", timeStyle: "short" })} (Eastern).</>
+              )}
+            </div>
           </div>
         )}
         {ebay && (

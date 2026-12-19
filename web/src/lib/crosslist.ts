@@ -2,6 +2,7 @@ import "server-only";
 import type { Marketplace } from "@prisma/client";
 import { db } from "./db";
 import { marketplaceInfo } from "./marketplaces";
+import { rememberEbayState } from "./ebay-pull";
 import { fallbackAspects, getEbayAccount, publishToEbay, withdrawFromEbay, EbayError } from "./marketplaces/ebay";
 import { endEbayListing, reviseEbayListing, type EbayRevision } from "./marketplaces/ebay-trading";
 import { imageUrl } from "./storage";
@@ -209,9 +210,13 @@ export async function pushItemToEbay(userId: string, itemId: string): Promise<{ 
         where: { id: listing.id },
         data: { priceCents: item.priceCents, error: null, meta: { ...meta, pushed: now } },
       });
+      // Remember eBay's copy after our edit, so it isn't mistaken for an edit made on eBay.
+      await rememberEbayState(account, listing.id).catch(() => {});
     } else {
       await publishToEbay(userId, item, item.priceCents);
       await db.listing.update({ where: { id: listing.id }, data: { priceCents: item.priceCents, error: null } });
+      const account = await getEbayAccount(userId);
+      if (account && listing.externalId) await rememberEbayState(account, listing.id).catch(() => {});
     }
     return { ok: true };
   } catch (e) {

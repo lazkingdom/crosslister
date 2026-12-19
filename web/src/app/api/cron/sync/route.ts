@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { autoImportEbay, requeueStaleTasks, syncAllEbaySales } from "@/lib/sync";
 import { shrinkLargeStoredPhotos } from "@/lib/storage";
+import { pullEbayEdits } from "@/lib/ebay-pull";
 
 /**
  * Runs automatically every 10 minutes from inside the app (see src/instrumentation.ts);
@@ -15,9 +16,10 @@ async function handle(req: Request) {
   // Sales first, so a listing that just sold isn't imported as available.
   const ebay = await syncAllEbaySales();
   const ebayImport = await autoImportEbay();
+  const ebayEdits = await pullEbayEdits();
   const requeuedTasks = await requeueStaleTasks();
   const shrunkPhotos = await shrinkLargeStoredPhotos();
-  return NextResponse.json({ ebay, ebayImport, requeuedTasks, shrunkPhotos });
+  return NextResponse.json({ ebay, ebayImport, ebayEdits, requeuedTasks, shrunkPhotos });
 }
 
 export const GET = handle;

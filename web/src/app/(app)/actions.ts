@@ -9,6 +9,7 @@ import { issueExtensionToken, requireLogin, requireUser, sha256 } from "@/lib/au
 import { appUrl } from "@/lib/app-url";
 import { crosslistItem, delistListing, markItemSold, pushItemToEbay } from "@/lib/crosslist";
 import { syncAllEbaySales } from "@/lib/sync";
+import { pullEbayEdits } from "@/lib/ebay-pull";
 import { refreshPolicies, type EbaySettings } from "@/lib/marketplaces/ebay";
 import { CONDITIONS, MARKETPLACES, marketplaceInfo } from "@/lib/marketplaces";
 import { exampleLink, parseListingLink } from "@/lib/marketplaces/links";
@@ -241,6 +242,7 @@ export async function removeMemberAction(form: FormData) {
 export async function checkEbaySalesAction() {
   const user = await requireUser();
   const result = await syncAllEbaySales(user.id);
+  await pullEbayEdits(user.id);
   revalidatePath("/connections");
   revalidatePath("/inventory");
   redirect(result.errors.length ? "/connections?error=ebay_sync" : `/connections?checked=${result.sales}`);
